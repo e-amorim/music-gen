@@ -248,8 +248,8 @@
     const ALLOWED_VOWELS = ["auto","a","e","i","o","u","ã","ẽ","ĩ","õ","ũ","ai","ei","oi","au","eu","ou"];
     const TIME_SIGNATURES = ["4/4","3/4","6/8","7/8"];
     const VOICE_PROFILES = {
-      "Tenor Synth": { f4: 3400, formantScale: 1, octave: 0, short: "Tenor" },
-      "Soprano Synth": { f4: 3850, formantScale: 1.12, octave: 1, short: "Soprano" }
+      "Tenor Synth": { f4: 3400, formantScale: 1.0, short: "Tenor" },
+      "Soprano Synth": { f4: 3850, formantScale: 1.14, short: "Soprano" }
     };
     const FORMANT_BASE = {
       a: [700, 1220, 2600],
@@ -1183,12 +1183,14 @@
       const t0 = passStart + block.start;
       const total = Math.max(0.05, block.duration);
       const end = t0 + total;
+      const releaseExtension = Math.max(0, block.releaseExtension || 0);
+      const releaseEnd = end + releaseExtension;
 
       const blockGain = ctx.createGain();
       blockGain.gain.setValueAtTime(0.0001, t0);
       blockGain.gain.linearRampToValueAtTime(1, t0 + 0.015);
       blockGain.gain.setValueAtTime(1, Math.max(t0 + 0.015, end - 0.015));
-      blockGain.gain.linearRampToValueAtTime(0.0001, end);
+      blockGain.gain.linearRampToValueAtTime(0.0001, releaseEnd);
 
       const out = ctx.createGain();
       out.gain.value = OUTPUT_GAIN;
@@ -1200,13 +1202,13 @@
       glottalBus.gain.value = 1;
       const glottalLP = ctx.createBiquadFilter();
       glottalLP.type = "lowpass";
-      glottalLP.frequency.value = 1350;
-      glottalLP.Q.value = 0.8;
+      glottalLP.frequency.value = 2600;
+      glottalLP.Q.value = 0.7;
       glottalLP.connect(glottalBus);
       nodes.push(glottalBus, glottalLP);
 
       const firstSegment = block.segments[0];
-      const firstFreq = midiToFrequency(firstSegment.midi + profile.octave * 12);
+      const firstFreq = midiToFrequency(firstSegment.midi);
       const scoopFreq = firstFreq * Math.pow(2, -35 / 1200);
       const saws = [];
 
@@ -1221,7 +1223,7 @@
         osc.connect(gain);
         gain.connect(glottalLP);
         osc.start(t0);
-        osc.stop(end + 0.02);
+        osc.stop(releaseEnd + 0.02);
         saws.push(osc);
         nodes.push(osc, gain);
       });
@@ -1235,12 +1237,12 @@
       sub.connect(subGain);
       subGain.connect(glottalBus);
       sub.start(t0);
-      sub.stop(end + 0.02);
+      sub.stop(releaseEnd + 0.02);
       nodes.push(sub, subGain);
 
       block.segments.forEach(function (segment, index) {
         if (index === 0) return;
-        const freq = midiToFrequency(segment.midi + profile.octave * 12);
+        const freq = midiToFrequency(segment.midi);
         const at = passStart + segment.start;
         saws.forEach(function (osc) { osc.frequency.exponentialRampToValueAtTime(freq, at + 0.035); });
         sub.frequency.exponentialRampToValueAtTime(freq, at + 0.035);
@@ -1259,14 +1261,14 @@
       saws.forEach(function (osc) { vibratoGain.connect(osc.detune); });
       vibratoGain.connect(sub.detune);
       vibrato.start(t0);
-      vibrato.stop(end + 0.02);
+      vibrato.stop(releaseEnd + 0.02);
       nodes.push(vibrato, vibratoGain);
 
       const nasal = /[ãẽĩõũ]/.test(block.nucleus || "");
       const baseFormants = getFormants(block.nucleus, state.timbre);
-      const qValues = [11, 14, 16, 18];
-      const formantGains = [2.8, 2.2, 1.5, 0.9];
-      if (nasal) formantGains[0] = 0.32;
+      const qValues = [6.5, 8.0, 9.5, 11.0];
+      const formantGains = [2.2, 2.0, 1.6, 1.1];
+      if (nasal) formantGains[0] = 0.15;
 
       const coarticulation = getCoarticulation(block.onset);
       const coEnd = Math.min(t0 + 0.055, t0 + Math.max(0.02, firstSegment.duration * 0.5));
@@ -1314,11 +1316,11 @@
       if (nasal) {
         const nasalFilter = ctx.createBiquadFilter();
         nasalFilter.type = "bandpass";
-        nasalFilter.frequency.setValueAtTime(265, t0);
-        nasalFilter.Q.setValueAtTime(6, t0);
+        nasalFilter.frequency.setValueAtTime(280, t0);
+        nasalFilter.Q.setValueAtTime(4.0, t0);
         const nasalGain = ctx.createGain();
         nasalGain.gain.setValueAtTime(0, t0);
-        nasalGain.gain.linearRampToValueAtTime(0.45, t0 + 0.02);
+        nasalGain.gain.linearRampToValueAtTime(1.4, t0 + 0.02);
         glottalBus.connect(nasalFilter);
         nasalFilter.connect(nasalGain);
         nasalGain.connect(blockGain);
@@ -1326,11 +1328,11 @@
       }
 
       if (block.onset) {
-        const noiseDuration = Math.min(coarticulation.voiced ? 0.045 : 0.065, Math.max(0.02, firstSegment.duration * 0.5));
+        const noiseDuration = Math.min(0.055, coarticulation.voiced ? 0.045 : 0.055, Math.max(0.02, firstSegment.duration * 0.5));
         if (coarticulation.voiced) {
           nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, t0, noiseDuration, 0.09, "lowpass", 420, 0.9));
         } else {
-          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, t0, noiseDuration, 0.16, "bandpass", onsetNoiseFrequency(block.onset), 1.6));
+          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, t0, noiseDuration, 0.14, "bandpass", onsetNoiseFrequency(block.onset), 1.6));
         }
       }
 
@@ -1375,6 +1377,13 @@
           blocks.push(current);
         }
         cursor += duration;
+      });
+
+      blocks.forEach(function (block, index) {
+        const next = blocks[index + 1];
+        if (next && Math.abs(next.start - (block.start + block.duration)) < 0.001) {
+          block.releaseExtension = 0.02;
+        }
       });
 
       const profile = VOICE_PROFILES[state.timbre] || VOICE_PROFILES["Tenor Synth"];
