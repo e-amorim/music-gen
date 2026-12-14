@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VocalSynth MIDI Studio — PoC 1</title>
+  <title>VocalSynth MIDI Studio — PoC 2</title>
   <style>
     :root{
       --bg:#0e1117;--bg2:#0c1018;--panel:#161c27;--panel2:#1b2231;--line:#2c3546;
@@ -31,12 +31,20 @@
     .metrics strong{color:var(--text);font-variant-numeric:tabular-nums}
     .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
     .actions .spacer{flex:1 1 auto}
+    .export-option{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);padding:0 4px;user-select:none;white-space:nowrap}
+    .export-option input{margin:0;accent-color:var(--cyan)}
     .loop-active{background:#4a3e20;border-color:var(--yellow);color:#ffe9a8}
-    .workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;padding:12px;max-width:1900px;margin:0 auto;align-items:start}
+    .workspace{display:grid;grid-template-columns:minmax(360px,0.9fr) minmax(0,1.6fr);gap:12px;padding:12px;max-width:1900px;margin:0 auto;align-items:start}
+    .left-panel{max-height:calc(100vh - 170px);overflow:auto}
+    .right-stack{display:flex;flex-direction:column;gap:12px;min-width:0}
     .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
     .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel2)}
     .panel-head h2{margin:0;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#b9c6dd}
+    .panel-meta{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .section-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+    .section-head-row h3{margin:0}
     #pianoViewport{position:relative;overflow:auto;height:calc(100vh - 250px);min-height:420px;background:var(--bg2)}
+    .left-panel #pianoViewport{height:240px;min-height:180px}
     #pianoGrid{position:relative;min-width:100%}
     .row{position:absolute;left:var(--key-w);right:0;height:var(--row-h);border-top:1px solid #1f2734}
     .row.white{background:#121926}
@@ -59,6 +67,56 @@
     .side-section h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#b9c6dd}
     #dslInput{width:100%;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;white-space:pre;overflow-x:auto;min-height:220px;line-height:1.45;resize:vertical;tab-size:2}
     .dsl-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+    .dsl-statusbar{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:7px;min-height:22px}
+    .audit-badge{display:inline-block;max-width:100%;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;line-height:1.35;letter-spacing:.02em;white-space:normal;word-break:break-word}
+    .audit-badge.ok{background:#12372e;border:1px solid #2f8c73;color:#8af0d3}
+    .audit-badge.warn{background:#463a18;border:1px solid #b08b36;color:#ffe08a}
+    .dsl-status-text{font-size:11px;color:var(--muted);line-height:1.4;padding-top:1px}
+    .audit-tracks{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}
+    .audit-tracks .audit-badge{font-size:9px;padding:1px 6px}
+    .mixer-panel .mixer-list{padding:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:8px}
+    .mixer-empty{font-size:11px;color:#74849f;padding:10px}
+    .mixer-track{display:flex;flex-direction:column;gap:7px;padding:8px;border:1px solid #263042;border-radius:9px;background:#111826}
+    .mixer-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .mixer-info{display:flex;align-items:baseline;gap:6px;min-width:0}
+    .mixer-id{font-weight:700;font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .mixer-engine{font-size:10px;color:var(--cyan);text-transform:uppercase;letter-spacing:.04em}
+    .mixer-ms{display:flex;gap:4px;flex:0 0 auto}
+    .mixer-ms button{padding:2px 8px;font-size:11px;font-weight:700;line-height:1.4}
+    .mixer-ms button.active-mute{background:#4d2a33;border-color:var(--danger);color:#ffd5db}
+    .mixer-ms button.active-solo{background:#463a18;border-color:var(--yellow);color:#ffe9a8}
+    .mixer-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px}
+    .mixer-controls label{display:flex;flex-direction:column;gap:2px;font-size:10px;color:var(--muted);min-width:0}
+    .mixer-controls label span{display:flex;justify-content:space-between;gap:6px;font-variant-numeric:tabular-nums}
+    .mixer-controls select,.mixer-controls input[type=range]{width:100%;padding:4px 6px}
+    .mixer-controls input[type=range]{padding:0;accent-color:var(--cyan)}
+    .timeline-viewport{position:relative;overflow:auto;height:min(46vh,480px);min-height:280px;background:var(--bg2);padding-bottom:8px}
+    .timeline-inner{position:relative;min-width:100%}
+    .timeline-ruler{position:relative;height:30px;display:flex;background:#101623;border-bottom:1px solid var(--line)}
+    .timeline-ruler-spacer{flex:0 0 auto;width:132px;position:sticky;left:0;z-index:8;display:flex;align-items:center;padding:0 8px;background:#101623;border-right:1px solid var(--line);font-size:9px;color:#6f7f99;text-transform:uppercase;letter-spacing:.04em}
+    .timeline-ruler-canvas{position:relative;flex:0 0 auto;height:100%}
+    .timeline-bar-tick{position:absolute;top:0;bottom:0;width:1px;background:#516080;pointer-events:none;z-index:2}
+    .timeline-beat-tick{position:absolute;bottom:0;height:10px;width:1px;background:#2b3548;pointer-events:none;z-index:1}
+    .timeline-bar-label{position:absolute;top:2px;font-size:10px;color:#9fb0cb;padding-left:4px;pointer-events:none;white-space:nowrap;z-index:3}
+    .timeline-tracks{position:relative}
+    .timeline-lane{display:flex;border-bottom:1px solid #202836;min-height:44px}
+    .timeline-lane-label{flex:0 0 auto;width:132px;padding:5px 8px;display:flex;flex-direction:column;justify-content:center;gap:1px;background:#111826;border-right:1px solid var(--line);position:sticky;left:0;z-index:7;min-width:0}
+    .timeline-lane-name{font-size:11px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .timeline-lane-meta{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .timeline-lane-canvas{position:relative;flex:0 0 auto;min-height:44px;background:#0f1520}
+    .timeline-lane-bar{position:absolute;top:0;bottom:0;width:1px;background:#1f2a3a;pointer-events:none;z-index:1}
+    .timeline-lane-beat{position:absolute;top:0;bottom:0;width:1px;background:#151d2a;pointer-events:none;z-index:1}
+    .timeline-block{position:absolute;top:6px;height:32px;border-radius:6px;border:1px solid #63b9b2;background:linear-gradient(#2f8580,#276b67);color:#f2fffd;font-size:10px;line-height:30px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;z-index:4;box-shadow:0 1px 4px #0008;user-select:none}
+    .timeline-block:hover{filter:brightness(1.18);outline:1px solid #9be8e1}
+    .timeline-block.pause{background:#2b3341;border-color:#5b6880;color:#b8c4d8}
+    .timeline-block.melisma{background:linear-gradient(#6d5a2a,#57471f);border-color:#d9bd6c;border-style:dashed;color:#ffe9a8}
+    .timeline-block.chord{border-style:solid}
+    .timeline-block.engine-bass{background:linear-gradient(#4a4d95,#36396f);border-color:#8f93dd}
+    .timeline-block.engine-pluck{background:linear-gradient(#8a5a2a,#673f1a);border-color:#e0a25c}
+    .timeline-block.engine-pad{background:linear-gradient(#5e3f80,#432b5d);border-color:#b58ee0}
+    .timeline-block.engine-drums{background:linear-gradient(#7c3d52,#5a2838);border-color:#e085a2}
+    .timeline-playhead{position:absolute;top:0;bottom:0;width:2px;background:#ff5f79;box-shadow:0 0 10px #ff5f79;z-index:15;pointer-events:none;display:none}
+    .timeline-empty{padding:14px;font-size:12px;color:var(--muted)}
     .hint{font-size:11px;color:#74849f;margin:7px 0 0;line-height:1.45}
     #ipaList{max-height:320px;overflow:auto;display:flex;flex-direction:column}
     .ipa-item{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid #202836;font-size:12px}
@@ -71,10 +129,14 @@
     .modal-backdrop{position:fixed;inset:0;background:rgba(4,7,12,.72);z-index:120;display:flex;align-items:center;justify-content:center;padding:14px}
     .modal-backdrop[hidden]{display:none;pointer-events:none}
     .modal{width:min(470px,100%);background:#161d2a;border:1px solid #3a465c;border-radius:14px;padding:14px;box-shadow:0 24px 70px #000b}
+    .modal.compact{width:min(430px,100%)}
     .modal h2{margin:0 0 10px;font-size:15px}
     .modal-row{display:grid;grid-template-columns:1fr 170px;gap:10px;align-items:center;margin:9px 0;font-size:12px;color:var(--muted)}
+    .modal-row[hidden]{display:none!important}
     .modal-row input,.modal-row select{width:100%}
     .modal-row strong{color:var(--cyan);font-family:ui-monospace,Consolas,monospace}
+    .surgical-context{font-size:10px;color:var(--muted);font-family:ui-monospace,Consolas,monospace;margin:-4px 0 8px}
+    .modal-error{font-size:11px;color:#ffb3bd;min-height:16px;margin-top:6px;line-height:1.35}
     .pitch-control{display:grid;grid-template-columns:32px 1fr 32px;gap:6px}
     .pitch-control input{text-align:center}
     .modal-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
@@ -82,6 +144,7 @@
     .status.show{opacity:1;transform:none}
     @media (max-width:1180px){
       .workspace{grid-template-columns:1fr}
+      .left-panel{max-height:none}
       .side{overflow:visible}
       #ipaList{max-height:260px}
     }
@@ -125,7 +188,7 @@
         </select>
       </label>
       <label class="field">BPM
-        <input id="bpmInput" type="number" min="50" max="220" step="1" value="96">
+        <input id="bpmInput" type="number" min="40" max="240" step="1" value="96">
       </label>
       <label class="field">Timbre
         <select id="timbreSelect">
@@ -145,42 +208,77 @@
       <button id="stopBtn">Parar</button>
       <button id="loopBtn">Loop</button>
       <span class="spacer"></span>
-      <button id="wavBtn">Exportar WAV</button>
+      <button id="wavBtn">Exportar Mix Master (.wav)</button>
+      <button id="stemsBtn">Exportar Stems (.wav)</button>
       <button id="midBtn">Exportar MID</button>
+      <label class="export-option" for="midAccentNormalize">
+        <input id="midAccentNormalize" type="checkbox">
+        Normalizar acentos ASCII no MIDI
+      </label>
       <button id="restoreBtn">Restaurar Presets</button>
     </div>
   </header>
 
   <main class="workspace">
-    <section class="panel">
+    <section class="panel left-panel side">
       <div class="panel-head">
-        <h2>Grade Melódica</h2>
-        <button id="addNoteBtn">+ Nota</button>
+        <h2>Editor DSL &amp; Assistente LLM</h2>
       </div>
-      <div id="pianoViewport">
-        <div id="pianoGrid">
-          <div id="keyStrip"></div>
-          <div id="playhead" class="playhead"></div>
-        </div>
-      </div>
-    </section>
-
-    <aside class="panel side">
       <section class="side-section">
-        <h3>Editor DSL Compacta</h3>
         <textarea id="dslInput" spellcheck="false" autocomplete="off" aria-label="Editor de DSL compacta"></textarea>
+        <div class="dsl-statusbar">
+          <span id="dslAuditBadge" class="audit-badge ok" role="status" aria-live="polite" title="Auditoria métrica">OK</span>
+          <span id="dslAuditTracks" class="audit-tracks" aria-label="Auditoria métrica por pista"></span>
+          <span id="dslStatusText" class="dsl-status-text">Parser DSL v2.0 pronto</span>
+        </div>
         <div class="dsl-actions">
           <button id="loadDslBtn" class="primary">Carregar DSL</button>
           <button id="extractDslBtn">Extrair do Grid</button>
-          <button id="promptBtn">Prompt p/ IA</button>
+          <button id="promptBtn">Copiar Prompt para LLM</button>
         </div>
-        <p class="hint">Uma linha por evento: <code>Silaba Nota Duracao Vogal</code>. Use <code>-</code> para melisma e <code>_</code> para pausa. Diretivas <code>@title @lang @ts @bpm @voice</code> são opcionais. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> carrega.</p>
+        <p class="hint">DSL v2.0: cabeçalho <code>@title @lang @ts @bpm @mode</code> e blocos <code>@track &lt;id&gt; | @engine &lt;vocal|bass|pluck|pad|drums&gt; | @timbre ...</code>. Eventos vocais: <code>Silaba Nota Duracao Vogal [Dinamica]</code>; instrumentos: <code>note|chord|_ ...</code>; percussão: <code>kick|snare|hat|tom|rim|crash|_ ...</code>. Sem <code>@track</code>, os eventos viram uma pista vocal (fallback). <kbd>Ctrl</kbd>+<kbd>Enter</kbd> carrega.</p>
+      </section>
+      <section class="side-section">
+        <div class="section-head-row">
+          <h3>Grade Melódica (vocal)</h3>
+          <button id="addNoteBtn">+ Nota</button>
+        </div>
+        <div id="pianoViewport">
+          <div id="pianoGrid">
+            <div id="keyStrip"></div>
+            <div id="playhead" class="playhead"></div>
+          </div>
+        </div>
       </section>
       <section class="side-section">
         <h3>Transcrição G2P / IPA</h3>
         <div id="ipaList"></div>
       </section>
-    </aside>
+    </section>
+
+    <div class="right-stack">
+      <section class="panel mixer-panel">
+        <div class="panel-head">
+          <h2>Mixer Multipista</h2>
+          <span id="mixerSummary" class="panel-meta"></span>
+        </div>
+        <div id="mixerList" class="mixer-list"></div>
+      </section>
+
+      <section class="panel timeline-panel">
+        <div class="panel-head">
+          <h2>Timeline Multipista</h2>
+          <span id="timelineInfo" class="panel-meta"></span>
+        </div>
+        <div id="timelineViewport" class="timeline-viewport">
+          <div id="timelineInner" class="timeline-inner">
+            <div id="timelineRuler" class="timeline-ruler"></div>
+            <div id="timelineTracks" class="timeline-tracks"></div>
+            <div id="timelinePlayhead" class="timeline-playhead"></div>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <div id="noteModal" class="modal-backdrop" hidden>
@@ -233,6 +331,69 @@
     </div>
   </div>
 
+  <div id="surgicalModal" class="modal-backdrop" hidden>
+    <div class="modal compact" role="dialog" aria-modal="true" aria-labelledby="surgicalTitle">
+      <h2 id="surgicalTitle">Ajuste cirúrgico</h2>
+      <div id="surgicalContext" class="surgical-context"></div>
+      <div class="modal-row" id="surgicalTokenRow">
+        <label for="surgicalToken" id="surgicalTokenLabel">Sílaba</label>
+        <input id="surgicalToken" maxlength="30" autocomplete="off">
+      </div>
+      <div class="modal-row" id="surgicalTypeRow" hidden>
+        <label for="surgicalType">Tipo</label>
+        <select id="surgicalType">
+          <option value="note">note</option>
+          <option value="chord">chord</option>
+          <option value="_">_ (pausa)</option>
+        </select>
+      </div>
+      <div class="modal-row" id="surgicalDrumRow" hidden>
+        <label for="surgicalDrum">Peça</label>
+        <select id="surgicalDrum">
+          <option value="kick">kick</option>
+          <option value="snare">snare</option>
+          <option value="hat">hat</option>
+          <option value="tom">tom</option>
+          <option value="rim">rim</option>
+          <option value="crash">crash</option>
+          <option value="_">_ (pausa)</option>
+        </select>
+      </div>
+      <div class="modal-row">
+        <label for="surgicalNote" id="surgicalNoteLabel">Nota</label>
+        <input id="surgicalNote" autocomplete="off" placeholder="C4 ou [C3 E3 G3]">
+      </div>
+      <div class="modal-row">
+        <label for="surgicalDuration">Duração (tempos)</label>
+        <input id="surgicalDuration" type="number" min="0.25" max="4" step="0.25">
+      </div>
+      <div class="modal-row" id="surgicalVowelRow">
+        <label for="surgicalVowel">Vogal</label>
+        <select id="surgicalVowel"></select>
+      </div>
+      <div class="modal-row" id="surgicalArticulationRow" hidden>
+        <label for="surgicalArticulation">Articulação</label>
+        <input id="surgicalArticulation" list="articulationOptions" autocomplete="off" placeholder="auto">
+        <datalist id="articulationOptions">
+          <option value="auto"></option>
+          <option value="soft"></option>
+          <option value="legato"></option>
+          <option value="staccato"></option>
+          <option value="open"></option>
+        </datalist>
+      </div>
+      <div class="modal-row">
+        <label for="surgicalDynamic">Dinâmica</label>
+        <select id="surgicalDynamic"></select>
+      </div>
+      <div id="surgicalError" class="modal-error" role="alert"></div>
+      <div class="modal-actions">
+        <button id="surgicalSaveBtn" type="button" class="primary">Salvar</button>
+        <button id="surgicalCancelBtn" type="button">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <div id="status" class="status" role="status" aria-live="polite"></div>
 
   <script>
@@ -242,14 +403,38 @@
     const KEY_W = 66;
     const ROW_H = 24;
     const SCALE = 56;
+    const TIMELINE_LABEL_W = 132;
+    const TIMELINE_SCALE = 64;
     const MIN_MIDI = 48;
     const MAX_MIDI = 84;
     const OUTPUT_GAIN = 0.5;
     const ALLOWED_VOWELS = ["auto","a","e","i","o","u","ã","ẽ","ĩ","õ","ũ","ai","ei","oi","au","eu","ou"];
     const TIME_SIGNATURES = ["4/4","3/4","6/8","7/8"];
+    const MIN_BPM = 40;
+    const MAX_BPM = 240;
+    const ENGINES = ["vocal","bass","pluck","pad","drums"];
+    const ENGINE_PRESETS = {
+      vocal: ["Tenor", "Soprano", "TenorSolo", "SopranoSolo"],
+      bass: ["SubBass", "CelloBass"],
+      pluck: ["AcousticPluck", "Harp"],
+      pad: ["WarmPad", "ElectricKeys"],
+      drums: ["AcousticKit", "MinimalPerc"]
+    };
+    const DEFAULT_TRACK_TIMBRES = {
+      vocal: "Tenor", bass: "SubBass", pluck: "AcousticPluck", pad: "WarmPad", drums: "AcousticKit"
+    };
+    const DRUM_INSTRUMENTS = ["kick","snare","hat","tom","rim","crash"];
+    const DRUM_DEFAULT_MIDI = { kick: 36, snare: 38, hat: 42, tom: 45, rim: 37, crash: 49 };
+    const DYNAMIC_SYMBOLS = { pp: 0.45, mp: 0.65, mf: 0.85, f: 1.0, ff: 1.15 };
+    const DEFAULT_DYNAMIC_LABEL = "mf";
+    const DEFAULT_DYNAMIC_VALUE = 0.85;
     const VOICE_PROFILES = {
-      "Tenor Synth": { f4: 3400, formantScale: 1.0, short: "Tenor" },
-      "Soprano Synth": { f4: 3850, formantScale: 1.14, short: "Soprano" }
+      "Tenor Synth": { f4: 3400, formantScale: 1.0, short: "Tenor", preset: "Tenor", solo: false },
+      "Soprano Synth": { f4: 3850, formantScale: 1.14, short: "Soprano", preset: "Soprano", solo: false },
+      "Tenor": { f4: 3400, formantScale: 1.0, short: "Tenor", preset: "Tenor", solo: false },
+      "Soprano": { f4: 3850, formantScale: 1.14, short: "Soprano", preset: "Soprano", solo: false },
+      "TenorSolo": { f4: 3400, formantScale: 1.0, short: "TenorSolo", preset: "TenorSolo", solo: true },
+      "SopranoSolo": { f4: 3850, formantScale: 1.14, short: "SopranoSolo", preset: "SopranoSolo", solo: true }
     };
     const FORMANT_BASE = {
       a: [700, 1220, 2600],
@@ -337,40 +522,164 @@
       }
     };
 
-    const AI_PROMPT = [
-      "Gere uma melodia vocal para o VocalSynth MIDI Studio usando a DSL compacta abaixo.",
-      "",
-      "Cabeçalho (opcional, uma linha): @title <texto> | @lang <pt-BR|en-US> | @ts <4/4|3/4|6/8|7/8> | @bpm <50-220> | @voice <Tenor|Soprano>",
-      "Eventos (uma linha cada): Silaba Nota Duracao Vogal",
-      "- Silaba: texto NFC; '-' = melisma; '_' = pausa.",
-      "- Nota: C3 a C6 (com # ou b) ou MIDI 48-84; em pausas use '-'.",
-      "- Duracao: 0.25 a 4.0 tempos (opcional, padrão 1).",
-      "- Vogal: auto ou a, e, i, o, u, ã, ẽ, ĩ, õ, ũ, ai, ei, oi, au, eu, ou (opcional).",
-      "",
-      "Exemplo:",
-      "@title Canção de Noite | @lang pt-BR | @ts 4/4 | @bpm 96 | @voice Tenor",
-      "# Silaba  Nota  Duracao  Vogal",
-      "Can       C4    1        auto",
-      "tão       D4    1.5      ã",
-      "-         E4    1        auto",
-      "_         -     0.5      auto",
-      "",
-      "Responda somente com a DSL, sem explicações."
-    ].join("\n");
+    function buildLlmPrompt() {
+      const safeTitle = String((state && state.title) || "Sem título").replace(/[\r\n|@]/g, "/").slice(0, 80);
+      const language = state && state.language === "en-US" ? "en-US" : "pt-BR";
+      const timeSignature = state && TIME_SIGNATURES.indexOf(state.timeSignature) >= 0 ? state.timeSignature : "4/4";
+      const bpm = state ? clamp(Math.round(Number(state.bpm) || 96), MIN_BPM, MAX_BPM) : 96;
+      const mode = state && state.mode === "speech" ? "speech" : "sing";
+      const engineLines = ENGINES.map(function (engine) {
+        return "- @engine " + engine + " -> @timbre " + (ENGINE_PRESETS[engine] || []).join(" | ");
+      });
+      return [
+        "Você é um gerador de arranjos para o VocalSynth MIDI Studio (DSL v2.0 multipista).",
+        "Responda SOMENTE com a DSL v2.0, sem explicações ou markdown.",
+        "",
+        "Cabeçalho global (uma linha):",
+        "@title <texto> | @lang <pt-BR|en-US> | @ts <4/4|3/4|6/8|7/8> | @bpm <40-240> | @mode <sing|speech>",
+        "",
+        "Cabeçalho de pista (múltiplos blocos, tocam em paralelo a partir do compasso 1):",
+        "@track <id> | @engine <vocal|bass|pluck|pad|drums> | @timbre <Preset> | @vol <0.0..1.0> | @pan <-1.0..1.0> | @octave <-2..2>",
+        "",
+        "Engines e presets válidos de @timbre:",
+      ].concat(engineLines).concat([
+        "",
+        "Âncoras de compasso: # --- compasso N ---",
+        "Eventos (4 colunas obrigatórias + 5ª dinâmica opcional):",
+        "- vocal: <silaba|_|-> <nota|-> <duracao> <vogal|auto> [dinamica]",
+        "- bass/pluck/pad: <note|chord|_> <nota|[n1 n2 ...]|-> <duracao> <articulacao> [dinamica]",
+        "- drums: <kick|snare|hat|tom|rim|crash|_> <nota|-> <duracao> <articulacao> [dinamica]",
+        "",
+        "Regras de negócio:",
+        "- Dinâmica: pp=0.45, mp=0.65, mf=0.85, f=1.0, ff=1.15 ou decimal 0.1..1.2 (padrão mf).",
+        "- Sem diretivas @track, todos os eventos são interpretados como pista vocal única (fallback).",
+        "- Some as durações de cada compasso para bater com @ts; divergências são apenas alertadas.",
+        "- @mode speech desliga scoop/vibrato e reduz a oclusão de plosivas.",
+        "- @octave transpõe a pista em oitavas; @pan usa -1.0 (L) a +1.0 (R).",
+        "- Presets vocal: Tenor, Soprano (2 osciladores ±7 cents); TenorSolo, SopranoSolo (1 oscilador, 0 cents).",
+        "- Presets pad/bass mantêm filtros lowpass <= 2000 Hz (pad) e <= 1100 Hz (bass).",
+        "",
+        "Cabeçalho atual do projeto (mantenha ou atualize conforme necessário):",
+        "@title " + safeTitle + " | @lang " + language + " | @ts " + timeSignature + " | @bpm " + bpm + " | @mode " + mode,
+        "",
+        "Exemplo mínimo:",
+        "@title Maré de Vidro | @lang pt-BR | @ts 4/4 | @bpm 84 | @mode sing",
+        "@track vocal | @engine vocal | @timbre Tenor | @vol 1.0 | @pan 0.0 | @octave 0",
+        "# --- compasso 1 ---",
+        "Na D4 1 auto mf",
+        "noi F4 1 auto f",
+        "@track pad | @engine pad | @timbre WarmPad | @vol 0.45 | @pan -0.25 | @octave 0",
+        "# --- compasso 1 ---",
+        "chord [D3 F3 A3] 4 soft mp",
+        "@track drums | @engine drums | @timbre MinimalPerc | @vol 0.60 | @pan 0.0 | @octave 0",
+        "# --- compasso 1 ---",
+        "kick C2 2 auto mf",
+        "hat F#2 2 staccato mp"
+      ]).join("\n");
+    }
 
     let state = null;
     let looping = false;
     let selectedNoteIndex = -1;
+    let selectedSurgical = null;
     let statusTimer = 0;
-    const audio = { ctx: null, master: null, nodes: [], timers: [], raf: 0, audioStart: 0, passDuration: 0, playing: false };
+    const audio = {
+      ctx: null, master: null, compressor: null, graph: null, buses: [],
+      nodes: [], timers: [], raf: 0, audioStart: 0, passDuration: 0, playing: false
+    };
     const noiseCache = new WeakMap();
 
     function $(id) { return document.getElementById(id); }
 
     function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
 
+    function parseDecimal(value) {
+      const text = String(value == null ? "" : value).trim().replace(",", ".");
+      return text ? Number(text) : NaN;
+    }
+
     function formatNumber(value) {
       return String(Math.round(value * 100) / 100);
+    }
+
+    function formatDecimalValue(value) {
+      const rounded = Math.round((Number(value) || 0) * 100) / 100;
+      return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded);
+    }
+
+    function normalizeVocalPreset(value) {
+      const text = String(value == null ? "" : value).trim().toLowerCase().replace(/\s+/g, "");
+      if (text === "tenorsolo") return "TenorSolo";
+      if (text === "sopranosolo") return "SopranoSolo";
+      if (text === "tenor" || text === "tenorsynth") return "Tenor";
+      if (text === "soprano" || text === "sopranosynth") return "Soprano";
+      return null;
+    }
+
+    function canonicalPresetForEngine(engine, value) {
+      const list = ENGINE_PRESETS[engine] || [];
+      const text = String(value == null ? "" : value).trim().toLowerCase();
+      if (!text) return null;
+      if (engine === "vocal") return normalizeVocalPreset(value);
+      const compact = text.replace(/\s+/g, "");
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].toLowerCase() === compact) return list[i];
+      }
+      return null;
+    }
+
+    function uiTimbreToVocalPreset(uiTimbre) {
+      return /soprano/i.test(String(uiTimbre || "")) ? "Soprano" : "Tenor";
+    }
+
+    function vocalPresetToUiTimbre(preset) {
+      return /^soprano/i.test(String(preset || "")) ? "Soprano Synth" : "Tenor Synth";
+    }
+
+    function defaultTrackTimbre(engine) {
+      return DEFAULT_TRACK_TIMBRES[engine] || "Tenor";
+    }
+
+    function parseDynamicsToken(token) {
+      if (token == null || token === "") {
+        return { label: DEFAULT_DYNAMIC_LABEL, value: DEFAULT_DYNAMIC_VALUE };
+      }
+      const raw = String(token).trim();
+      const lower = raw.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(DYNAMIC_SYMBOLS, lower)) {
+        return { label: lower, value: DYNAMIC_SYMBOLS[lower] };
+      }
+      const value = parseDecimal(raw);
+      if (!Number.isFinite(value) || value < 0.1 || value > 1.2) return null;
+      return { label: String(value), value: value };
+    }
+
+    function normalizeStoredDynamics(raw) {
+      if (raw && typeof raw.dynamic === "string") {
+        const parsed = parseDynamicsToken(raw.dynamic);
+        if (parsed) return parsed;
+      }
+      const value = raw && Number.isFinite(Number(raw.dynamics)) ? Number(raw.dynamics)
+        : raw && Number.isFinite(Number(raw.velocity)) ? Number(raw.velocity) : DEFAULT_DYNAMIC_VALUE;
+      const clamped = clamp(value, 0.1, 1.2);
+      const keys = Object.keys(DYNAMIC_SYMBOLS);
+      for (let i = 0; i < keys.length; i++) {
+        if (Math.abs(DYNAMIC_SYMBOLS[keys[i]] - clamped) < 1e-9) return { label: keys[i], value: clamped };
+      }
+      return { label: String(clamped), value: clamped };
+    }
+
+    function formatEventDynamic(event) {
+      if (event && typeof event.dynamic === "string" && event.dynamic) return event.dynamic;
+      if (event && Number.isFinite(Number(event.dynamics))) {
+        const value = clamp(Number(event.dynamics), 0.1, 1.2);
+        const keys = Object.keys(DYNAMIC_SYMBOLS);
+        for (let i = 0; i < keys.length; i++) {
+          if (Math.abs(DYNAMIC_SYMBOLS[keys[i]] - value) < 1e-9) return keys[i];
+        }
+        return String(value);
+      }
+      return DEFAULT_DYNAMIC_LABEL;
     }
 
     function midiName(midi) {
@@ -387,7 +696,24 @@
       return { numerator: parts[0], denominator: parts[1], beatsPerBar: parts[0] * (4 / parts[1]) };
     }
 
+    function trackDurationBeats(track) {
+      if (!track || !Array.isArray(track.events)) return 0;
+      return track.events.reduce(function (sum, event) {
+        return sum + (Number(event && event.duration) || 0);
+      }, 0);
+    }
+
+    function getActiveTracks() {
+      return state && Array.isArray(state.tracks) ? state.tracks : [];
+    }
+
     function totalBeats() {
+      const tracks = getActiveTracks();
+      if (tracks.length) {
+        return tracks.reduce(function (max, track) {
+          return Math.max(max, trackDurationBeats(track));
+        }, 0);
+      }
       return state.notes.reduce(function (sum, note) { return sum + (Number(note.duration) || 0); }, 0);
     }
 
@@ -395,27 +721,209 @@
       return totalBeats() * 60 / state.bpm;
     }
 
+    function getVoiceProfile(timbre) {
+      if (timbre && typeof timbre === "object" && Number.isFinite(Number(timbre.f4))) return timbre;
+      const key = String(timbre == null ? "" : timbre).trim();
+      if (VOICE_PROFILES[key]) return VOICE_PROFILES[key];
+      if (/^tenorsolo$/i.test(key.replace(/\s+/g, ""))) return VOICE_PROFILES["TenorSolo"];
+      if (/^sopranosolo$/i.test(key.replace(/\s+/g, ""))) return VOICE_PROFILES["SopranoSolo"];
+      if (/soprano/i.test(key)) return VOICE_PROFILES["Soprano"];
+      return VOICE_PROFILES["Tenor"];
+    }
+
     function getFormants(nucleus, timbre) {
-      const profile = VOICE_PROFILES[timbre] || VOICE_PROFILES["Tenor Synth"];
+      const profile = getVoiceProfile(timbre);
       const base = FORMANT_BASE[nucleus] || FORMANT_BASE.a;
       return [base[0] * profile.formantScale, base[1] * profile.formantScale, base[2] * profile.formantScale, profile.f4];
     }
 
     /* ---------------- Persistência local-first ---------------- */
 
+    function createNoteEvent(syllable, midi, duration, vowelOverride, lineIndex) {
+      return {
+        lineIndex: lineIndex == null ? 0 : lineIndex,
+        eventType: "vocal",
+        engine: "vocal",
+        syllable: syllable,
+        midi: midi,
+        duration: duration,
+        vowelOverride: vowelOverride,
+        dynamics: DEFAULT_DYNAMIC_VALUE,
+        dynamic: DEFAULT_DYNAMIC_LABEL,
+        velocity: DEFAULT_DYNAMIC_VALUE,
+        isPause: syllable === "_",
+        isMelisma: syllable === "-" || syllable === "~"
+      };
+    }
+
+    function createVocalTrack(id, timbre, events, lineIndex) {
+      return {
+        id: id || "vocal",
+        engine: "vocal",
+        timbre: timbre || "Tenor",
+        vol: 1.0,
+        pan: 0,
+        octave: 0,
+        mute: false,
+        solo: false,
+        headerLineIndex: lineIndex == null ? -1 : lineIndex,
+        events: events || [],
+        barMarkers: [],
+        hasExplicitBars: false,
+        metric: null
+      };
+    }
+
+    function findPrimaryVocalTrack(tracks) {
+      if (!Array.isArray(tracks)) return null;
+      for (let i = 0; i < tracks.length; i++) {
+        if (tracks[i] && tracks[i].engine === "vocal") return tracks[i];
+      }
+      return null;
+    }
+
     function makePreset(key) {
       const presetKey = PRESETS[key] ? key : "pt";
       const p = PRESETS[presetKey];
+      const notes = p.notes.map(function (n) {
+        return createNoteEvent(n[0], n[1], n[2], n[3], 0);
+      });
+      const vocalTrack = createVocalTrack("vocal", uiTimbreToVocalPreset(p.timbre), notes, -1);
       return {
         preset: presetKey,
         title: p.title,
         language: p.language,
         timeSignature: p.timeSignature,
         bpm: p.bpm,
+        mode: "sing",
         timbre: p.timbre,
-        notes: p.notes.map(function (n) {
-          return { syllable: n[0], midi: n[1], duration: n[2], vowelOverride: n[3] };
-        })
+        notes: notes,
+        tracks: [vocalTrack]
+      };
+    }
+
+    function sanitizeVocalEvent(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      let syllable = typeof raw.syllable === "string" ? raw.syllable.normalize("NFC").slice(0, 30) : "-";
+      if (!syllable) syllable = "-";
+      const dyn = normalizeStoredDynamics(raw);
+      return {
+        lineIndex: Number.isInteger(raw.lineIndex) ? raw.lineIndex : 0,
+        eventType: "vocal",
+        engine: "vocal",
+        syllable: syllable,
+        midi: clamp(Math.round(Number(raw.midi) || 60), MIN_MIDI, MAX_MIDI),
+        duration: clamp(Number(raw.duration) || 1, 0.25, 4),
+        vowelOverride: ALLOWED_VOWELS.indexOf(raw.vowelOverride) >= 0 ? raw.vowelOverride : "auto",
+        dynamics: dyn.value,
+        dynamic: dyn.label,
+        velocity: dyn.value,
+        isPause: syllable === "_",
+        isMelisma: syllable === "-" || syllable === "~"
+      };
+    }
+
+    function sanitizeInstrumentEvent(raw, engine) {
+      const noteType = raw.noteType === "chord" ? "chord" : raw.noteType === "pause" ? "pause" : "note";
+      let midis = [];
+      if (noteType !== "pause") {
+        const source = Array.isArray(raw.midis) ? raw.midis
+          : Array.isArray(raw.notes) ? raw.notes
+            : raw.midi != null ? [raw.midi] : [];
+        midis = source.map(function (value) {
+          const number = Number(value);
+          return clamp(Math.round(Number.isFinite(number) ? number : 60), 0, 127);
+        }).slice(0, 16);
+        if (!midis.length) midis = [60];
+      }
+      const dyn = normalizeStoredDynamics(raw);
+      return {
+        lineIndex: Number.isInteger(raw.lineIndex) ? raw.lineIndex : 0,
+        eventType: "instrument",
+        engine: engine,
+        noteType: noteType,
+        midi: noteType === "note" ? midis[0] : null,
+        midis: midis,
+        duration: clamp(Number(raw.duration) || 1, 0.25, 4),
+        articulation: typeof raw.articulation === "string" && raw.articulation.trim() ? raw.articulation.trim().toLowerCase() : "auto",
+        dynamics: dyn.value,
+        dynamic: dyn.label,
+        velocity: dyn.value,
+        isPause: noteType === "pause"
+      };
+    }
+
+    function sanitizeDrumEvent(raw) {
+      const isPause = raw.isPause === true || raw.noteType === "pause" || raw.instrument === "_" || raw.drum === "_";
+      let instrument = null;
+      if (!isPause) {
+        const name = String(raw.instrument || raw.drum || "kick").toLowerCase();
+        instrument = DRUM_INSTRUMENTS.indexOf(name) >= 0 ? name : "kick";
+      }
+      const dyn = normalizeStoredDynamics(raw);
+      const fallbackMidi = instrument ? DRUM_DEFAULT_MIDI[instrument] : null;
+      const midiSource = raw.midi != null ? Number(raw.midi) : fallbackMidi;
+      return {
+        lineIndex: Number.isInteger(raw.lineIndex) ? raw.lineIndex : 0,
+        eventType: "drums",
+        engine: "drums",
+        noteType: isPause ? "pause" : "hit",
+        instrument: instrument,
+        drum: instrument,
+        midi: isPause ? null : clamp(Math.round(Number.isFinite(midiSource) ? midiSource : 60), 0, 127),
+        duration: clamp(Number(raw.duration) || 1, 0.25, 4),
+        articulation: typeof raw.articulation === "string" && raw.articulation.trim() ? raw.articulation.trim().toLowerCase() : "auto",
+        dynamics: dyn.value,
+        dynamic: dyn.label,
+        velocity: dyn.value,
+        isPause: isPause
+      };
+    }
+
+    function sanitizeTrackEvent(raw, engine) {
+      if (!raw || typeof raw !== "object") return null;
+      if (engine === "vocal") return sanitizeVocalEvent(raw);
+      if (engine === "drums") return sanitizeDrumEvent(raw);
+      return sanitizeInstrumentEvent(raw, engine);
+    }
+
+    function sanitizeTrack(raw, index) {
+      if (!raw || typeof raw !== "object") return null;
+      const engineText = String(raw.engine || "vocal").toLowerCase();
+      const engine = ENGINES.indexOf(engineText) >= 0 ? engineText : "vocal";
+      const timbre = canonicalPresetForEngine(engine, raw.timbre) || defaultTrackTimbre(engine);
+      const idText = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 32) : "track" + (index + 1);
+      const events = Array.isArray(raw.events) ? raw.events.slice(0, 400).map(function (event) {
+        return sanitizeTrackEvent(event, engine);
+      }).filter(Boolean) : [];
+      const markers = Array.isArray(raw.barMarkers) ? raw.barMarkers.map(function (marker) {
+        if (!marker || typeof marker !== "object") return null;
+        const number = Math.round(Number(marker.number));
+        if (!Number.isFinite(number) || number < 1) return null;
+        return {
+          number: number,
+          lineIndex: Number.isInteger(marker.lineIndex) ? marker.lineIndex : -1,
+          eventIndex: clamp(Math.round(Number(marker.eventIndex) || 0), 0, events.length)
+        };
+      }).filter(Boolean) : [];
+      markers.sort(function (a, b) { return a.eventIndex - b.eventIndex || a.lineIndex - b.lineIndex; });
+      const volSource = Number(raw.vol);
+      const panSource = Number(raw.pan);
+      const octaveSource = Number(raw.octave);
+      return {
+        id: idText,
+        engine: engine,
+        timbre: timbre,
+        vol: Number.isFinite(volSource) ? clamp(volSource, 0, 1) : (engine === "vocal" ? 1.0 : 0.85),
+        pan: Number.isFinite(panSource) ? clamp(panSource, -1, 1) : 0,
+        octave: Number.isFinite(octaveSource) ? clamp(Math.round(octaveSource), -2, 2) : 0,
+        mute: raw.mute === true,
+        solo: raw.solo === true,
+        headerLineIndex: Number.isInteger(raw.headerLineIndex) ? raw.headerLineIndex : -1,
+        events: events,
+        barMarkers: markers,
+        hasExplicitBars: typeof raw.hasExplicitBars === "boolean" ? raw.hasExplicitBars : markers.length > 0,
+        metric: null
       };
     }
 
@@ -428,23 +936,49 @@
         title: typeof raw.title === "string" && raw.title.trim() ? raw.title.trim().slice(0, 80) : base.title,
         language: raw.language === "en-US" ? "en-US" : "pt-BR",
         timeSignature: TIME_SIGNATURES.indexOf(raw.timeSignature) >= 0 ? raw.timeSignature : base.timeSignature,
-        bpm: clamp(Math.round(Number(raw.bpm) || base.bpm), 50, 220),
+        bpm: clamp(Math.round(Number(raw.bpm) || base.bpm), MIN_BPM, MAX_BPM),
+        mode: raw.mode === "speech" ? "speech" : "sing",
         timbre: raw.timbre === "Soprano Synth" ? "Soprano Synth" : "Tenor Synth",
-        notes: []
+        notes: [],
+        tracks: []
       };
-      const sourceNotes = Array.isArray(raw.notes) ? raw.notes.slice(0, 400) : [];
-      result.notes = sourceNotes.map(function (note) {
-        if (!note || typeof note !== "object") return null;
-        let syllable = typeof note.syllable === "string" ? note.syllable.normalize("NFC").slice(0, 30) : "-";
-        if (!syllable) syllable = "-";
-        return {
-          syllable: syllable,
-          midi: clamp(Math.round(Number(note.midi) || 60), MIN_MIDI, MAX_MIDI),
-          duration: clamp(Number(note.duration) || 1, 0.25, 4),
-          vowelOverride: ALLOWED_VOWELS.indexOf(note.vowelOverride) >= 0 ? note.vowelOverride : "auto"
-        };
-      }).filter(Boolean);
-      if (!result.notes.length) result.notes = base.notes;
+      const uiTimbre = result.timbre;
+      if (Array.isArray(raw.tracks) && raw.tracks.length) {
+        const seenIds = Object.create(null);
+        raw.tracks.slice(0, 32).forEach(function (rawTrack, index) {
+          const track = sanitizeTrack(rawTrack, index);
+          if (!track) return;
+          let id = track.id;
+          let suffix = 2;
+          while (seenIds[id.toLowerCase()]) {
+            id = track.id + "_" + suffix;
+            suffix++;
+          }
+          seenIds[id.toLowerCase()] = true;
+          track.id = id;
+          track.metric = computeTrackMetric(track, result.timeSignature);
+          result.tracks.push(track);
+        });
+      }
+      if (!result.tracks.length) {
+        const sourceNotes = Array.isArray(raw.notes) ? raw.notes.slice(0, 400) : [];
+        let notes = sourceNotes.map(function (note) { return sanitizeVocalEvent(note); }).filter(Boolean);
+        if (!notes.length) {
+          notes = base.notes.map(function (note) {
+            return createNoteEvent(note.syllable, note.midi, note.duration, note.vowelOverride, 0);
+          });
+        }
+        const vocalTrack = createVocalTrack("vocal", uiTimbreToVocalPreset(result.timbre), notes, -1);
+        vocalTrack.metric = computeTrackMetric(vocalTrack, result.timeSignature);
+        result.tracks.push(vocalTrack);
+      }
+      const primaryVocal = findPrimaryVocalTrack(result.tracks);
+      if (primaryVocal) {
+        result.notes = primaryVocal.events;
+        result.timbre = vocalPresetToUiTimbre(primaryVocal.timbre);
+      } else {
+        result.notes = [];
+      }
       return result;
     }
 
@@ -487,18 +1021,20 @@
 
     /* ---------------- DSL compacta ---------------- */
 
-    function parseNoteToken(token) {
+    function parseNoteToken(token, minMidi, maxMidi) {
+      const low = minMidi == null ? MIN_MIDI : minMidi;
+      const high = maxMidi == null ? MAX_MIDI : maxMidi;
       const text = String(token).trim();
       if (/^\d+$/.test(text)) {
         const midi = Number(text);
-        return midi >= MIN_MIDI && midi <= MAX_MIDI ? midi : null;
+        return midi >= low && midi <= high ? midi : null;
       }
-      const match = text.match(/^([A-Ga-g])([#b]?)([0-9])$/);
+      const match = text.match(/^([A-Ga-g])([#b]?)(-1|[0-9])$/);
       if (!match) return null;
       const semitones = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
       const accidental = match[2] === "#" ? 1 : match[2] === "b" ? -1 : 0;
       const midi = (Number(match[3]) + 1) * 12 + semitones[match[1].toUpperCase()] + accidental;
-      return midi >= MIN_MIDI && midi <= MAX_MIDI ? midi : null;
+      return midi >= low && midi <= high ? midi : null;
     }
 
     function isNoteToken(token) {
@@ -506,147 +1042,739 @@
       return parseNoteToken(token) !== null;
     }
 
-    function parseCompactDsl(text) {
+    function tokenizeEventLine(line) {
+      const tokens = [];
+      const re = /\[[^\]]*\]|\S+/g;
+      let match;
+      while ((match = re.exec(line)) !== null) tokens.push(match[0]);
+      return tokens;
+    }
+
+    function parseDirectiveSegments(line) {
+      const segments = line.split("|");
+      const directives = [];
+      for (let i = 0; i < segments.length; i++) {
+        const segment = segments[i].trim();
+        if (!segment) return { error: "segmento de diretiva vazio" };
+        const match = segment.match(/^@([A-Za-zÀ-ÿ0-9_]+)(?:\s+([\s\S]*))?$/);
+        if (!match) return { error: "diretiva inválida \"" + segment + "\"" };
+        directives.push({ key: match[1].toLowerCase(), value: (match[2] || "").trim() });
+      }
+      return { directives: directives };
+    }
+
+    function parseDurationToken(token) {
+      const duration = parseDecimal(token);
+      return Number.isFinite(duration) && duration >= 0.25 && duration <= 4 ? duration : null;
+    }
+
+    function parseVocalEvent(tokens, lineIndex, lineNo) {
+      if (tokens.length > 5) {
+        return { error: "Linha " + lineNo + ": colunas extras (use Silaba Nota Duracao Vogal [Dinamica])" };
+      }
+      const syllable = String(tokens[0] || "").normalize("NFC").slice(0, 30);
+      if (!syllable) return { error: "Linha " + lineNo + ": sílaba vazia" };
+      const isPause = syllable === "_";
+      let rest = tokens.slice(1);
+      if (isPause && rest.length && rest[0] !== "-" && rest[0] !== "_" && !isNoteToken(rest[0]) && Number.isFinite(parseDecimal(rest[0]))) {
+        rest = ["-", rest[0]].concat(rest.slice(1));
+      }
+      if (rest.length > 4) {
+        return { error: "Linha " + lineNo + ": colunas extras (use Silaba Nota Duracao Vogal [Dinamica])" };
+      }
+      const noteToken = rest.length > 0 ? rest[0] : "-";
+      const durationToken = rest.length > 1 ? rest[1] : "1";
+      const vowelToken = rest.length > 2 ? rest[2] : "auto";
+      const dynamicToken = rest.length > 3 ? rest[3] : null;
+
+      let midi = 60;
+      if (noteToken !== "-" && noteToken !== "_") {
+        const parsedMidi = parseNoteToken(noteToken);
+        if (parsedMidi === null) {
+          return { error: "Linha " + lineNo + ": nota inválida \"" + noteToken + "\" (use C3–C6 com #/b ou MIDI 48–84)" };
+        }
+        midi = parsedMidi;
+      } else if (!isPause) {
+        return { error: "Linha " + lineNo + ": informe a nota (C3–C6 ou MIDI 48–84)" };
+      }
+
+      const duration = parseDurationToken(durationToken);
+      if (duration === null) {
+        return { error: "Linha " + lineNo + ": duração \"" + durationToken + "\" fora do intervalo 0.25–4.0" };
+      }
+
+      const vowel = String(vowelToken || "auto").normalize("NFC");
+      if (ALLOWED_VOWELS.indexOf(vowel) < 0) {
+        return { error: "Linha " + lineNo + ": vogal \"" + vowelToken + "\" inválida" };
+      }
+
+      const dyn = parseDynamicsToken(dynamicToken);
+      if (!dyn) {
+        return { error: "Linha " + lineNo + ": dinâmica \"" + dynamicToken + "\" inválida (use pp, mp, mf, f, ff ou decimal 0.1–1.2)" };
+      }
+
+      return {
+        event: {
+          lineIndex: lineIndex,
+          eventType: "vocal",
+          engine: "vocal",
+          syllable: syllable,
+          midi: midi,
+          duration: duration,
+          vowelOverride: vowel,
+          dynamics: dyn.value,
+          dynamic: dyn.label,
+          velocity: dyn.value,
+          isPause: isPause,
+          isMelisma: syllable === "-" || syllable === "~"
+        }
+      };
+    }
+
+    function parseInstrumentEvent(tokens, engine, lineIndex, lineNo) {
+      if (tokens.length < 4) {
+        return { error: "Linha " + lineNo + ": colunas insuficientes (use note|chord|_ nota duracao articulacao [dinamica])" };
+      }
+      if (tokens.length > 5) {
+        return { error: "Linha " + lineNo + ": colunas extras (use note|chord|_ nota duracao articulacao [dinamica])" };
+      }
+      const kindToken = String(tokens[0] || "").toLowerCase();
+      if (kindToken !== "note" && kindToken !== "chord" && kindToken !== "_") {
+        return { error: "Linha " + lineNo + ": tipo de evento inválido \"" + tokens[0] + "\" (use note, chord ou _)" };
+      }
+      const noteOrChord = String(tokens[1] || "");
+      const duration = parseDurationToken(tokens[2]);
+      if (duration === null) {
+        return { error: "Linha " + lineNo + ": duração \"" + tokens[2] + "\" fora do intervalo 0.25–4.0" };
+      }
+      const articulationRaw = String(tokens[3] || "").trim();
+      if (!articulationRaw) return { error: "Linha " + lineNo + ": articulação vazia" };
+      const articulation = articulationRaw.toLowerCase();
+      const dyn = parseDynamicsToken(tokens.length > 4 ? tokens[4] : null);
+      if (!dyn) {
+        return { error: "Linha " + lineNo + ": dinâmica \"" + tokens[4] + "\" inválida (use pp, mp, mf, f, ff ou decimal 0.1–1.2)" };
+      }
+
+      let noteType = "note";
+      let midi = null;
+      let midis = [];
+      if (kindToken === "_") {
+        noteType = "pause";
+        if (noteOrChord !== "-" && noteOrChord !== "_") {
+          return { error: "Linha " + lineNo + ": em pausa use '-' na coluna da nota" };
+        }
+      } else if (kindToken === "chord") {
+        noteType = "chord";
+        if (noteOrChord.charAt(0) !== "[" || noteOrChord.charAt(noteOrChord.length - 1) !== "]") {
+          return { error: "Linha " + lineNo + ": acorde inválido \"" + noteOrChord + "\" (use [n1 n2 ...])" };
+        }
+        const inner = noteOrChord.slice(1, -1).trim();
+        const noteTokens = inner ? inner.split(/[\s,]+/) : [];
+        if (!noteTokens.length) return { error: "Linha " + lineNo + ": acorde vazio" };
+        for (let i = 0; i < noteTokens.length; i++) {
+          const parsed = parseNoteToken(noteTokens[i], 0, 127);
+          if (parsed === null) {
+            return { error: "Linha " + lineNo + ": nota inválida \"" + noteTokens[i] + "\" no acorde (use nota com #/b ou MIDI 0–127)" };
+          }
+          midis.push(parsed);
+        }
+      } else {
+        noteType = "note";
+        if (noteOrChord === "-" || noteOrChord === "_" || noteOrChord.charAt(0) === "[") {
+          return { error: "Linha " + lineNo + ": nota inválida \"" + noteOrChord + "\"" };
+        }
+        const parsed = parseNoteToken(noteOrChord, 0, 127);
+        if (parsed === null) {
+          return { error: "Linha " + lineNo + ": nota inválida \"" + noteOrChord + "\" (use nota com #/b ou MIDI 0–127)" };
+        }
+        midi = parsed;
+        midis = [parsed];
+      }
+
+      return {
+        event: {
+          lineIndex: lineIndex,
+          eventType: "instrument",
+          engine: engine,
+          noteType: noteType,
+          midi: noteType === "note" ? midi : null,
+          midis: midis,
+          duration: duration,
+          articulation: articulation,
+          dynamics: dyn.value,
+          dynamic: dyn.label,
+          velocity: dyn.value,
+          isPause: noteType === "pause"
+        }
+      };
+    }
+
+    function parseDrumEvent(tokens, lineIndex, lineNo) {
+      if (tokens.length < 4) {
+        return { error: "Linha " + lineNo + ": colunas insuficientes (use peca nota duracao articulacao [dinamica])" };
+      }
+      if (tokens.length > 5) {
+        return { error: "Linha " + lineNo + ": colunas extras (use peca nota duracao articulacao [dinamica])" };
+      }
+      const instrumentToken = String(tokens[0] || "").toLowerCase();
+      const isPause = instrumentToken === "_";
+      if (!isPause && DRUM_INSTRUMENTS.indexOf(instrumentToken) < 0) {
+        return { error: "Linha " + lineNo + ": peça de percussão inválida \"" + tokens[0] + "\" (use kick, snare, hat, tom, rim, crash ou _)" };
+      }
+      const noteToken = String(tokens[1] || "");
+      const duration = parseDurationToken(tokens[2]);
+      if (duration === null) {
+        return { error: "Linha " + lineNo + ": duração \"" + tokens[2] + "\" fora do intervalo 0.25–4.0" };
+      }
+      const articulationRaw = String(tokens[3] || "").trim();
+      if (!articulationRaw) return { error: "Linha " + lineNo + ": articulação vazia" };
+      const articulation = articulationRaw.toLowerCase();
+      const dyn = parseDynamicsToken(tokens.length > 4 ? tokens[4] : null);
+      if (!dyn) {
+        return { error: "Linha " + lineNo + ": dinâmica \"" + tokens[4] + "\" inválida (use pp, mp, mf, f, ff ou decimal 0.1–1.2)" };
+      }
+
+      let midi = null;
+      if (!isPause) {
+        if (noteToken === "-" || noteToken === "_") {
+          midi = DRUM_DEFAULT_MIDI[instrumentToken];
+        } else {
+          const parsed = parseNoteToken(noteToken, 0, 127);
+          if (parsed === null) {
+            return { error: "Linha " + lineNo + ": nota inválida \"" + noteToken + "\" (use nota com #/b, MIDI 0–127 ou -)" };
+          }
+          midi = parsed;
+        }
+      } else if (noteToken !== "-" && noteToken !== "_") {
+        return { error: "Linha " + lineNo + ": em pausa de percussão use '-' na coluna da nota" };
+      }
+
+      const instrument = isPause ? null : instrumentToken;
+      return {
+        event: {
+          lineIndex: lineIndex,
+          eventType: "drums",
+          engine: "drums",
+          noteType: isPause ? "pause" : "hit",
+          instrument: instrument,
+          drum: instrument,
+          midi: midi,
+          duration: duration,
+          articulation: articulation,
+          dynamics: dyn.value,
+          dynamic: dyn.label,
+          velocity: dyn.value,
+          isPause: isPause
+        }
+      };
+    }
+
+    function beatsPerBarFor(timeSignature) {
+      const parts = String(timeSignature || "4/4").split("/").map(Number);
+      if (!Number.isFinite(parts[0]) || !Number.isFinite(parts[1]) || parts[0] <= 0 || parts[1] <= 0) return 4;
+      return parts[0] * (4 / parts[1]);
+    }
+
+    function computeTrackMetric(track, timeSignature) {
+      const expected = beatsPerBarFor(timeSignature);
+      const events = Array.isArray(track.events) ? track.events : [];
+      const markers = (Array.isArray(track.barMarkers) ? track.barMarkers.slice() : []).sort(function (a, b) {
+        return (Number(a.eventIndex) || 0) - (Number(b.eventIndex) || 0) || (Number(a.lineIndex) || 0) - (Number(b.lineIndex) || 0);
+      });
+      const bars = markers.map(function (marker, index) {
+        const start = clamp(Math.round(Number(marker.eventIndex) || 0), 0, events.length);
+        const nextStart = index + 1 < markers.length
+          ? clamp(Math.round(Number(markers[index + 1].eventIndex) || 0), start, events.length)
+          : events.length;
+        let actual = 0;
+        for (let i = start; i < nextStart; i++) actual += Number(events[i].duration) || 0;
+        actual = Math.round(actual * 1e6) / 1e6;
+        return {
+          number: Number(marker.number) || (index + 1),
+          lineIndex: Number.isInteger(marker.lineIndex) ? marker.lineIndex : -1,
+          actualBeats: actual,
+          expectedBeats: expected,
+          ok: Math.abs(actual - expected) < 1e-6
+        };
+      });
+      return { ok: bars.every(function (bar) { return bar.ok; }), expectedBeats: expected, bars: bars };
+    }
+
+    function auditTracks(tracks, timeSignature) {
+      const list = Array.isArray(tracks) ? tracks : [];
+      const entries = list.map(function (track) {
+        const metric = computeTrackMetric(track, timeSignature);
+        return {
+          id: track.id,
+          ok: metric.ok,
+          bars: metric.bars.filter(function (bar) { return !bar.ok; })
+        };
+      });
+      return {
+        ok: entries.every(function (entry) { return entry.ok; }),
+        timeSignature: timeSignature,
+        tracks: entries
+      };
+    }
+
+    function refreshTrackMetrics() {
+      if (!state || !Array.isArray(state.tracks)) return;
+      const timeSignature = state.timeSignature || "4/4";
+      state.tracks.forEach(function (track) {
+        track.metric = computeTrackMetric(track, timeSignature);
+      });
+    }
+
+    function renderDslAudit() {
+      refreshTrackMetrics();
+      const badge = $("dslAuditBadge");
+      if (!badge || !state || !Array.isArray(state.tracks)) return;
+      const warnings = [];
+      const trackChips = $("dslAuditTracks");
+      if (trackChips) trackChips.innerHTML = "";
+      state.tracks.forEach(function (track) {
+        const bars = track.metric && Array.isArray(track.metric.bars) ? track.metric.bars : [];
+        const divergent = bars.filter(function (bar) { return !bar.ok; });
+        if (trackChips) {
+          const chip = document.createElement("span");
+          if (!divergent.length) {
+            chip.className = "audit-badge ok";
+            chip.textContent = track.id + ": OK";
+            chip.title = "Auditoria métrica OK para " + track.id + " (@ts " + state.timeSignature + ")";
+          } else {
+            const chipDetail = divergent.map(function (bar) {
+              return "C" + bar.number + " " + formatDecimalValue(bar.actualBeats) + "/" + formatDecimalValue(bar.expectedBeats);
+            }).join(", ");
+            chip.className = "audit-badge warn";
+            chip.textContent = track.id + ": " + chipDetail;
+            chip.title = "Auditoria métrica (" + state.timeSignature + ") · " + track.id + ": " + chipDetail;
+          }
+          trackChips.appendChild(chip);
+        }
+        if (divergent.length) {
+          warnings.push(track.id + ": " + divergent.map(function (bar) {
+            return "C" + bar.number + " " + formatDecimalValue(bar.actualBeats) + "/" + formatDecimalValue(bar.expectedBeats);
+          }).join(", "));
+        }
+      });
+      if (!warnings.length) {
+        badge.className = "audit-badge ok";
+        badge.textContent = "OK";
+        badge.title = "Auditoria métrica OK para @ts " + state.timeSignature;
+      } else {
+        const detail = warnings.join(" · ");
+        badge.className = "audit-badge warn";
+        badge.textContent = "Aviso: " + detail;
+        badge.title = "Auditoria métrica (" + state.timeSignature + "): " + detail;
+      }
+    }
+
+    function setDslStatusText(text) {
+      const el = $("dslStatusText");
+      if (el) el.textContent = String(text || "");
+    }
+
+    function parseCompactDsl(text, options) {
+      const opts = options || {};
+      const uiTimbre = opts.uiTimbre === "Soprano Synth" ? "Soprano Synth" : opts.uiTimbre === "Tenor Synth" ? "Tenor Synth" : "Tenor Synth";
       const source = String(text == null ? "" : text).split(/\r?\n/);
-      const result = { title: null, language: null, timeSignature: null, bpm: null, timbre: null, notes: [] };
-      const directiveRe = /@([A-Za-zÀ-ÿ]+)\s+([^|]*?)(?=\s*[|@]|$)/g;
+      const result = {
+        title: null,
+        language: null,
+        timeSignature: null,
+        bpm: null,
+        mode: "sing",
+        timbre: null,
+        vocalTimbre: null,
+        notes: [],
+        tracks: [],
+        audit: null
+      };
+      const trackIdMap = Object.create(null);
+      let currentTrack = null;
+      let orphanEvents = [];
+      let orphanMarkers = [];
 
       for (let i = 0; i < source.length; i++) {
         const lineNo = i + 1;
         const line = source[i].trim();
         if (!line) continue;
-        if (line.startsWith("#") || line.startsWith("//")) continue;
 
-        if (line.startsWith("@")) {
-          directiveRe.lastIndex = 0;
-          let found = false;
-          let match;
-          while ((match = directiveRe.exec(line)) !== null) {
-            found = true;
-            const key = match[1].toLowerCase();
-            const value = match[2].trim();
-            if (!value) return { error: "Linha " + lineNo + ": diretiva @" + key + " sem valor" };
-            if (key === "title") {
-              result.title = value.slice(0, 80);
-            } else if (key === "lang" || key === "language") {
-              result.language = /^en/i.test(value) ? "en-US" : "pt-BR";
-            } else if (key === "ts" || key === "time" || key === "timesig") {
-              if (TIME_SIGNATURES.indexOf(value) < 0) {
-                return { error: "Linha " + lineNo + ": compasso inválido \"" + value + "\" (use 4/4, 3/4, 6/8 ou 7/8)" };
-              }
-              result.timeSignature = value;
-            } else if (key === "bpm") {
-              const bpm = Number(value);
-              if (!Number.isFinite(bpm) || bpm < 50 || bpm > 220) {
-                return { error: "Linha " + lineNo + ": BPM \"" + value + "\" fora do intervalo 50–220" };
-              }
-              result.bpm = Math.round(bpm);
-            } else if (key === "voice" || key === "timbre") {
-              result.timbre = /soprano/i.test(value) ? "Soprano Synth" : "Tenor Synth";
+        if (line.startsWith("#")) {
+          const barMatch = line.match(/^#\s*---\s*compasso\s+(\d+)\s*---\s*$/i);
+          if (barMatch) {
+            const number = Number(barMatch[1]);
+            if (!Number.isFinite(number) || number < 1) {
+              return { error: "Linha " + lineNo + ": número de compasso inválido" };
+            }
+            if (currentTrack) {
+              currentTrack.barMarkers.push({ number: number, lineIndex: i, eventIndex: currentTrack.events.length });
+              currentTrack.hasExplicitBars = true;
             } else {
-              return { error: "Linha " + lineNo + ": diretiva @" + key + " desconhecida" };
+              orphanMarkers.push({ number: number, lineIndex: i, eventIndex: orphanEvents.length });
             }
           }
-          if (!found) return { error: "Linha " + lineNo + ": diretiva inválida (use @chave valor)" };
+          continue;
+        }
+        if (line.startsWith("//")) continue;
+
+        if (line.startsWith("@")) {
+          const parsedDirectives = parseDirectiveSegments(line);
+          if (parsedDirectives.error) {
+            return { error: "Linha " + lineNo + ": " + parsedDirectives.error };
+          }
+          const directives = parsedDirectives.directives;
+
+          if (directives[0].key === "track") {
+            if (orphanEvents.length) {
+              return { error: "Linha " + lineNo + ": eventos sem @track não podem ser combinados com blocos @track (linha " + (orphanEvents[0].lineIndex + 1) + ")" };
+            }
+            const id = directives[0].value.trim();
+            if (!id) return { error: "Linha " + lineNo + ": @track sem identificador" };
+            if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) {
+              return { error: "Linha " + lineNo + ": identificador de pista inválido \"" + id + "\" (use letras, números, _ ou -)" };
+            }
+            if (trackIdMap[id.toLowerCase()]) {
+              return { error: "Linha " + lineNo + ": pista duplicada \"" + id + "\"" };
+            }
+            let engine = "vocal";
+            let timbreRaw = null;
+            let vol = null;
+            let pan = 0;
+            let octave = 0;
+            for (let d = 1; d < directives.length; d++) {
+              const dir = directives[d];
+              if (!dir.value) return { error: "Linha " + lineNo + ": diretiva @" + dir.key + " sem valor" };
+              if (dir.key === "engine") {
+                const value = dir.value.toLowerCase();
+                if (ENGINES.indexOf(value) < 0) {
+                  return { error: "Linha " + lineNo + ": motor inválido \"" + dir.value + "\" (use vocal, bass, pluck, pad ou drums)" };
+                }
+                engine = value;
+              } else if (dir.key === "timbre") {
+                timbreRaw = dir.value;
+              } else if (dir.key === "vol") {
+                const value = parseDecimal(dir.value);
+                if (!Number.isFinite(value) || value < 0 || value > 1) {
+                  return { error: "Linha " + lineNo + ": @vol \"" + dir.value + "\" fora do intervalo 0.0–1.0" };
+                }
+                vol = value;
+              } else if (dir.key === "pan") {
+                const value = parseDecimal(dir.value);
+                if (!Number.isFinite(value) || value < -1 || value > 1) {
+                  return { error: "Linha " + lineNo + ": @pan \"" + dir.value + "\" fora do intervalo -1.0–1.0" };
+                }
+                pan = value;
+              } else if (dir.key === "octave") {
+                const value = parseDecimal(dir.value);
+                if (!Number.isFinite(value) || value < -2 || value > 2 || Math.abs(value - Math.round(value)) > 1e-9) {
+                  return { error: "Linha " + lineNo + ": @octave \"" + dir.value + "\" inválida (use -2 a +2)" };
+                }
+                octave = Math.round(value);
+              } else if (dir.key === "track") {
+                return { error: "Linha " + lineNo + ": diretiva @track repetida na mesma linha" };
+              } else {
+                return { error: "Linha " + lineNo + ": diretiva @" + dir.key + " desconhecida em @track" };
+              }
+            }
+            let timbre;
+            if (timbreRaw === null) {
+              timbre = defaultTrackTimbre(engine);
+            } else {
+              timbre = canonicalPresetForEngine(engine, timbreRaw);
+              if (!timbre) {
+                return { error: "Linha " + lineNo + ": timbre \"" + timbreRaw + "\" inválido para motor " + engine + " (use " + ENGINE_PRESETS[engine].join(", ") + ")" };
+              }
+            }
+            const track = {
+              id: id,
+              engine: engine,
+              timbre: timbre,
+              vol: vol === null ? (engine === "vocal" ? 1.0 : 0.85) : vol,
+              pan: pan,
+              octave: octave,
+              mute: false,
+              solo: false,
+              headerLineIndex: i,
+              events: [],
+              barMarkers: [],
+              hasExplicitBars: false,
+              metric: null
+            };
+            result.tracks.push(track);
+            trackIdMap[id.toLowerCase()] = track;
+            currentTrack = track;
+            continue;
+          }
+
+          for (let d = 0; d < directives.length; d++) {
+            const dir = directives[d];
+            if (!dir.value) return { error: "Linha " + lineNo + ": diretiva @" + dir.key + " sem valor" };
+            if (dir.key === "title") {
+              result.title = dir.value.slice(0, 80);
+            } else if (dir.key === "lang" || dir.key === "language") {
+              result.language = /^en/i.test(dir.value) ? "en-US" : "pt-BR";
+            } else if (dir.key === "ts" || dir.key === "time" || dir.key === "timesig") {
+              if (TIME_SIGNATURES.indexOf(dir.value) < 0) {
+                return { error: "Linha " + lineNo + ": compasso inválido \"" + dir.value + "\" (use 4/4, 3/4, 6/8 ou 7/8)" };
+              }
+              result.timeSignature = dir.value;
+            } else if (dir.key === "bpm") {
+              const bpm = parseDecimal(dir.value);
+              if (!Number.isFinite(bpm) || bpm < MIN_BPM || bpm > MAX_BPM) {
+                return { error: "Linha " + lineNo + ": BPM \"" + dir.value + "\" fora do intervalo " + MIN_BPM + "–" + MAX_BPM };
+              }
+              result.bpm = Math.round(bpm);
+            } else if (dir.key === "mode") {
+              const value = dir.value.toLowerCase();
+              if (value !== "sing" && value !== "speech") {
+                return { error: "Linha " + lineNo + ": @mode \"" + dir.value + "\" inválido (use sing ou speech)" };
+              }
+              result.mode = value;
+            } else if (dir.key === "voice" || dir.key === "timbre") {
+              const preset = normalizeVocalPreset(dir.value) || (/soprano/i.test(dir.value) ? "Soprano" : "Tenor");
+              result.vocalTimbre = preset;
+              result.timbre = vocalPresetToUiTimbre(preset);
+            } else if (dir.key === "engine" || dir.key === "vol" || dir.key === "pan" || dir.key === "octave" || dir.key === "track") {
+              return { error: "Linha " + lineNo + ": @" + dir.key + " deve ser usado em uma linha @track <id> | @engine ..." };
+            } else {
+              return { error: "Linha " + lineNo + ": diretiva @" + dir.key + " desconhecida" };
+            }
+          }
           continue;
         }
 
-        const tokens = line.split(/\s+/);
-        if (tokens.length > 4) {
-          return { error: "Linha " + lineNo + ": colunas extras (use Silaba Nota Duracao Vogal)" };
+        const tokens = tokenizeEventLine(line);
+        if (!tokens.length) continue;
+        let parsed;
+        if (currentTrack) {
+          if (currentTrack.engine === "vocal") parsed = parseVocalEvent(tokens, i, lineNo);
+          else if (currentTrack.engine === "drums") parsed = parseDrumEvent(tokens, i, lineNo);
+          else parsed = parseInstrumentEvent(tokens, currentTrack.engine, i, lineNo);
+          if (parsed.error) return { error: parsed.error };
+          currentTrack.events.push(parsed.event);
+        } else {
+          parsed = parseVocalEvent(tokens, i, lineNo);
+          if (parsed.error) return { error: parsed.error };
+          orphanEvents.push(parsed.event);
         }
-        const syllable = tokens[0].normalize("NFC").slice(0, 30);
-        if (!syllable) return { error: "Linha " + lineNo + ": sílaba vazia" };
-        const isPause = syllable === "_";
-        let noteToken = tokens.length > 1 ? tokens[1] : "-";
-        let durationToken = tokens.length > 2 ? tokens[2] : "1";
-        let vowelToken = tokens.length > 3 ? tokens[3] : "auto";
-
-        if (isPause && tokens.length >= 2 && !isNoteToken(tokens[1]) && Number.isFinite(Number(tokens[1]))) {
-          noteToken = "-";
-          durationToken = tokens[1];
-          vowelToken = tokens.length > 2 ? tokens[2] : "auto";
-        }
-
-        let midi = 60;
-        if (noteToken !== "-" && noteToken !== "_") {
-          const parsedMidi = parseNoteToken(noteToken);
-          if (parsedMidi === null) {
-            return { error: "Linha " + lineNo + ": nota inválida \"" + noteToken + "\" (use C3–C6 com #/b ou MIDI 48–84)" };
-          }
-          midi = parsedMidi;
-        } else if (!isPause) {
-          return { error: "Linha " + lineNo + ": informe a nota (C3–C6 ou MIDI 48–84)" };
-        }
-
-        const duration = Number(String(durationToken).replace(",", "."));
-        if (!Number.isFinite(duration) || duration < 0.25 || duration > 4) {
-          return { error: "Linha " + lineNo + ": duração \"" + durationToken + "\" fora do intervalo 0.25–4.0" };
-        }
-
-        const vowel = vowelToken.normalize("NFC");
-        if (ALLOWED_VOWELS.indexOf(vowel) < 0) {
-          return { error: "Linha " + lineNo + ": vogal \"" + vowelToken + "\" inválida" };
-        }
-
-        result.notes.push({ syllable: syllable, midi: midi, duration: duration, vowelOverride: vowel });
       }
 
-      if (!result.notes.length) return { error: "Nenhuma linha de evento encontrada" };
+      if (!result.tracks.length) {
+        if (!orphanEvents.length) return { error: "Nenhuma linha de evento encontrada" };
+        const fallbackTrack = {
+          id: "vocal",
+          engine: "vocal",
+          timbre: uiTimbreToVocalPreset(uiTimbre),
+          vol: 1.0,
+          pan: 0,
+          octave: 0,
+          mute: false,
+          solo: false,
+          headerLineIndex: -1,
+          events: orphanEvents,
+          barMarkers: orphanMarkers,
+          hasExplicitBars: orphanMarkers.length > 0,
+          metric: null
+        };
+        result.tracks.push(fallbackTrack);
+      }
+
+      const totalEvents = result.tracks.reduce(function (sum, track) {
+        return sum + track.events.length;
+      }, 0);
+      if (!totalEvents) return { error: "Nenhuma linha de evento encontrada" };
+
+      const auditTs = result.timeSignature || opts.timeSignature || "4/4";
+      result.tracks.forEach(function (track) {
+        track.metric = computeTrackMetric(track, auditTs);
+      });
+      result.audit = auditTracks(result.tracks, auditTs);
+      const primaryVocal = findPrimaryVocalTrack(result.tracks);
+      result.notes = primaryVocal ? primaryVocal.events : [];
       return { value: result };
     }
 
+    function formatTrackHeader(track) {
+      return "@track " + track.id + " | @engine " + track.engine + " | @timbre " + track.timbre +
+        " | @vol " + formatDecimalValue(track.vol) + " | @pan " + formatDecimalValue(track.pan) +
+        " | @octave " + clamp(Math.round(Number(track.octave) || 0), -2, 2);
+    }
+
+    function formatEventColumns(track, event) {
+      const duration = formatNumber(event && event.duration != null ? event.duration : 1);
+      const articulation = event && event.articulation ? String(event.articulation) : "auto";
+      const dynamic = formatEventDynamic(event);
+      if (track.engine === "vocal") {
+        const syllable = event && event.syllable != null ? String(event.syllable) : "-";
+        const note = syllable === "_" ? "-" : midiName(clamp(Math.round(Number(event && event.midi != null ? event.midi : 60) || 60), 0, 127));
+        return [syllable, note, duration, event && event.vowelOverride ? event.vowelOverride : "auto", dynamic];
+      }
+      if (track.engine === "drums") {
+        const instrument = event && event.instrument && DRUM_INSTRUMENTS.indexOf(event.instrument) >= 0 ? event.instrument : null;
+        if (!instrument || (event && (event.noteType === "pause" || event.isPause))) {
+          return ["_", "-", duration, articulation, dynamic];
+        }
+        const midi = event.midi != null ? Number(event.midi) : DRUM_DEFAULT_MIDI[instrument];
+        return [instrument, midiName(clamp(Math.round(midi) || DRUM_DEFAULT_MIDI[instrument], 0, 127)), duration, articulation, dynamic];
+      }
+      const noteType = event && event.noteType === "chord" ? "chord" : event && (event.noteType === "pause" || event.isPause) ? "pause" : "note";
+      if (noteType === "pause") return ["_", "-", duration, articulation, dynamic];
+      if (noteType === "chord") {
+        const source = Array.isArray(event.midis) ? event.midis : Array.isArray(event.notes) ? event.notes : [];
+        const midis = source.length ? source : [60];
+        const chordText = "[" + midis.map(function (value) {
+          return midiName(clamp(Math.round(Number(value)) || 60, 0, 127));
+        }).join(" ") + "]";
+        return ["chord", chordText, duration, articulation, dynamic];
+      }
+      const midiValue = event && event.midi != null ? event.midi
+        : event && Array.isArray(event.midis) && event.midis.length ? event.midis[0] : 60;
+      return ["note", midiName(clamp(Math.round(Number(midiValue)) || 60, 0, 127)), duration, articulation, dynamic];
+    }
+
+    function buildAutoBarMarkers(track, beatsPerBar) {
+      const markers = [];
+      const events = Array.isArray(track.events) ? track.events : [];
+      if (!events.length || !(beatsPerBar > 0)) return markers;
+      let cursor = 0;
+      let lastBoundary = -1;
+      for (let i = 0; i < events.length; i++) {
+        const boundary = Math.round(cursor / beatsPerBar);
+        if (Math.abs(cursor - boundary * beatsPerBar) < 1e-6 && boundary !== lastBoundary) {
+          markers.push({ number: boundary + 1, lineIndex: -1, eventIndex: i });
+          lastBoundary = boundary;
+        }
+        cursor += Number(events[i].duration) || 0;
+      }
+      return markers;
+    }
+
+    function getSerializationMarkers(track, beatsPerBar) {
+      if (track.hasExplicitBars && Array.isArray(track.barMarkers) && track.barMarkers.length) {
+        return track.barMarkers.slice().sort(function (a, b) {
+          return (Number(a.eventIndex) || 0) - (Number(b.eventIndex) || 0) || (Number(a.lineIndex) || 0) - (Number(b.lineIndex) || 0);
+        });
+      }
+      return buildAutoBarMarkers(track, beatsPerBar);
+    }
+
     function serializeToCompactDsl() {
-      const voiceShort = state.timbre === "Soprano Synth" ? "Soprano" : "Tenor";
-      const safeTitle = (state.title || "Sem título").replace(/[|@]/g, "/");
+      const safeTitle = String(state.title || "Sem título").replace(/[\r\n|@]/g, "/").slice(0, 80);
+      const mode = state.mode === "speech" ? "speech" : "sing";
       const lines = [];
       lines.push("@title " + safeTitle + " | @lang " + state.language + " | @ts " + state.timeSignature +
-        " | @bpm " + state.bpm + " | @voice " + voiceShort);
+        " | @bpm " + state.bpm + " | @mode " + mode);
+      const beatsPerBar = beatsPerBarFor(state.timeSignature);
+      const tracks = Array.isArray(state.tracks) ? state.tracks : [];
 
-      const rows = state.notes.map(function (note) {
-        return {
-          syllable: note.syllable || "-",
-          note: note.syllable === "_" ? "-" : midiName(note.midi),
-          duration: String(note.duration),
-          vowel: note.vowelOverride || "auto"
-        };
-      });
-
-      let w0 = 8, w1 = 6, w2 = 8;
-      rows.forEach(function (row) {
-        w0 = Math.max(w0, row.syllable.length);
-        w1 = Math.max(w1, row.note.length);
-        w2 = Math.max(w2, row.duration.length);
-      });
-      w0 += 2; w1 += 2; w2 += 2;
-
-      lines.push(("# Silaba").padEnd(w0) + "Nota".padEnd(w1) + "Duracao".padEnd(w2) + "Vogal");
-
-      const beatsPerBar = getTimeParts().beatsPerBar;
-      let cursor = 0;
-      rows.forEach(function (row, index) {
-        if (index > 0 && beatsPerBar > 0 && cursor > 1e-9) {
-          const boundary = Math.round(cursor / beatsPerBar);
-          if (Math.abs(cursor - boundary * beatsPerBar) < 1e-6) {
-            lines.push("# --- compasso " + (boundary + 1) + " ---");
+      tracks.forEach(function (track) {
+        track.headerLineIndex = lines.length;
+        lines.push(formatTrackHeader(track));
+        const events = Array.isArray(track.events) ? track.events : [];
+        const markers = getSerializationMarkers(track, beatsPerBar);
+        if (!track.hasExplicitBars) track.barMarkers = markers;
+        const rows = events.map(function (event) {
+          return formatEventColumns(track, event);
+        });
+        const widths = [6, 6, 6, 8];
+        rows.forEach(function (row) {
+          for (let c = 0; c < 4; c++) widths[c] = Math.max(widths[c], String(row[c]).length + 2);
+        });
+        let markerIndex = 0;
+        for (let eventIndex = 0; eventIndex <= events.length; eventIndex++) {
+          while (markerIndex < markers.length && (Number(markers[markerIndex].eventIndex) || 0) <= eventIndex) {
+            const marker = markers[markerIndex++];
+            marker.lineIndex = lines.length;
+            lines.push("# --- compasso " + marker.number + " ---");
+          }
+          if (eventIndex < events.length) {
+            const event = events[eventIndex];
+            event.lineIndex = lines.length;
+            const row = rows[eventIndex];
+            lines.push((String(row[0]).padEnd(widths[0]) + String(row[1]).padEnd(widths[1]) +
+              String(row[2]).padEnd(widths[2]) + String(row[3]).padEnd(widths[3]) + String(row[4])).replace(/\s+$/, ""));
           }
         }
-        lines.push((row.syllable.padEnd(w0) + row.note.padEnd(w1) + row.duration.padEnd(w2) + row.vowel).replace(/\s+$/, ""));
-        cursor += state.notes[index].duration;
       });
 
       return lines.join("\n");
     }
 
+    function formatEventLineForDsl(track, event) {
+      return formatEventColumns(track, event).join(" ");
+    }
+
+    function getTextareaEol(text) {
+      return String(text || "").indexOf("\r\n") >= 0 ? "\r\n" : "\n";
+    }
+
+    function replaceTextareaLine(lineIndex, newLine) {
+      const el = $("dslInput");
+      if (!el || !Number.isInteger(lineIndex) || lineIndex < 0) return false;
+      const current = String(el.value == null ? "" : el.value);
+      const eol = getTextareaEol(current);
+      const lines = current.split(/\r?\n/);
+      if (lineIndex >= lines.length) return false;
+      const leading = (lines[lineIndex].match(/^[ \t]*/) || [""])[0];
+      lines[lineIndex] = leading + String(newLine).trim();
+      el.value = lines.join(eol);
+      return true;
+    }
+
+    function findTrackById(trackId) {
+      const tracks = getActiveTracks();
+      for (let i = 0; i < tracks.length; i++) {
+        if (tracks[i] && tracks[i].id === trackId) return tracks[i];
+      }
+      return null;
+    }
+
+    function syncTrackHeaderToDsl(track) {
+      const el = $("dslInput");
+      if (!el || !track) return false;
+      const lines = String(el.value == null ? "" : el.value).split(/\r?\n/);
+      const index = Number.isInteger(track.headerLineIndex) ? track.headerLineIndex : -1;
+      if (index >= 0 && index < lines.length && /^\s*@track\b/i.test(lines[index])) {
+        const ok = replaceTextareaLine(index, formatTrackHeader(track));
+        renderDslAudit();
+        return ok;
+      }
+      writeDsl();
+      return false;
+    }
+
+    function syncEventLineToDsl(track, event) {
+      const el = $("dslInput");
+      if (!el || !track || !event) return false;
+      const lines = String(el.value == null ? "" : el.value).split(/\r?\n/);
+      const index = Number.isInteger(event.lineIndex) ? event.lineIndex : -1;
+      const raw = index >= 0 && index < lines.length ? lines[index].trim() : "";
+      const isEventLine = !!raw && raw.charAt(0) !== "#" && raw.charAt(0) !== "@" && raw.slice(0, 2) !== "//";
+      if (isEventLine) {
+        const ok = replaceTextareaLine(index, formatEventLineForDsl(track, event));
+        renderDslAudit();
+        return ok;
+      }
+      writeDsl();
+      return false;
+    }
+
     function writeDsl() {
       const el = $("dslInput");
       if (el) el.value = serializeToCompactDsl();
+      renderDslAudit();
+      renderTimeline();
     }
 
     function loadDslFromEditor() {
-      const parsed = parseCompactDsl($("dslInput").value);
+      const parsed = parseCompactDsl($("dslInput").value, {
+        uiTimbre: state.timbre,
+        timeSignature: state.timeSignature
+      });
       if (parsed.error) {
         showStatus(parsed.error, 4200);
+        setDslStatusText(parsed.error);
         return;
       }
       const value = parsed.value;
@@ -654,13 +1782,25 @@
       if (value.language !== null) state.language = value.language;
       if (value.timeSignature !== null) state.timeSignature = value.timeSignature;
       if (value.bpm !== null) state.bpm = value.bpm;
-      if (value.timbre !== null) state.timbre = value.timbre;
-      state.notes = value.notes;
+      state.mode = value.mode === "speech" ? "speech" : "sing";
+      state.tracks = value.tracks;
+      const primaryVocal = findPrimaryVocalTrack(state.tracks);
+      if (primaryVocal) {
+        state.timbre = vocalPresetToUiTimbre(primaryVocal.timbre);
+        state.notes = primaryVocal.events;
+      } else {
+        state.notes = [];
+      }
+      refreshTrackMetrics();
       saveState();
       syncControls();
       renderPiano();
-      writeDsl();
-      showStatus("DSL carregada: " + state.notes.length + " evento(s)");
+      renderDslAudit();
+      const totalEvents = state.tracks.reduce(function (sum, track) {
+        return sum + (Array.isArray(track.events) ? track.events.length : 0);
+      }, 0);
+      setDslStatusText(state.tracks.length + " pista(s) · " + totalEvents + " evento(s)" + (state.mode === "speech" ? " · speech" : ""));
+      showStatus("DSL carregada: " + state.tracks.length + " pista(s), " + totalEvents + " evento(s)");
     }
 
     async function copyText(text) {
@@ -884,9 +2024,10 @@
       return language === "en-US" ? g2pEnglish(token) : g2pPortuguese(token);
     }
 
-    function getG2PSequence() {
+    function getG2PSequence(notes) {
       let lastNucleus = "a";
-      return state.notes.map(function (note) {
+      const source = Array.isArray(notes) ? notes : state.notes;
+      return source.map(function (note) {
         const token = String(note.syllable == null ? "" : note.syllable).normalize("NFC").trim();
         if (token === "_") {
           lastNucleus = "a";
@@ -912,7 +2053,17 @@
     function renderMetrics() {
       const parts = getTimeParts();
       const beats = totalBeats();
-      const active = state.notes.filter(function (note) { return note.syllable !== "_"; }).length;
+      const tracks = getActiveTracks();
+      let active = 0;
+      if (tracks.length) {
+        tracks.forEach(function (track) {
+          (track.events || []).forEach(function (event) {
+            if (!event.isPause && !(event.syllable === "_")) active++;
+          });
+        });
+      } else {
+        active = state.notes.filter(function (note) { return note.syllable !== "_"; }).length;
+      }
       $("metricNotes").textContent = String(active);
       $("metricBeats").textContent = formatNumber(beats);
       $("metricBars").textContent = String(parts.beatsPerBar > 0 ? Math.ceil(beats / parts.beatsPerBar) : 0);
@@ -1024,6 +2175,370 @@
 
       renderMetrics();
       renderIPA();
+      renderDslAudit();
+      renderMixer();
+      renderTimeline();
+    }
+
+    /* ---------------- Timeline multipista ---------------- */
+
+    function getTimelineBlockLabel(track, event) {
+      if (!track || !event) return "";
+      if (track.engine === "vocal") {
+        if (event.isPause || event.syllable === "_") return "pausa";
+        if (event.isMelisma || event.syllable === "-" || event.syllable === "~") {
+          return "‿ " + midiName(clamp(Math.round(Number(event.midi) || 60), 0, 127));
+        }
+        return String(event.syllable || "-");
+      }
+      if (track.engine === "drums") {
+        if (event.isPause || event.noteType === "pause" || !event.instrument) return "pausa";
+        return String(event.instrument);
+      }
+      if (event.isPause || event.noteType === "pause") return "pausa";
+      if (event.noteType === "chord") {
+        const midis = Array.isArray(event.midis) && event.midis.length ? event.midis : [60];
+        return "[" + midis.map(function (value) {
+          return midiName(clamp(Math.round(Number(value)) || 60, 0, 127));
+        }).join(" ") + "]";
+      }
+      const value = event.midi != null ? event.midi
+        : Array.isArray(event.midis) && event.midis.length ? event.midis[0] : 60;
+      return midiName(clamp(Math.round(Number(value)) || 60, 0, 127));
+    }
+
+    function getTimelineBlockTitle(track, event) {
+      const parts = [track.id + " · " + track.engine];
+      if (track.engine === "vocal") {
+        parts.push("sílaba " + (event.syllable || "-"));
+        if (!event.isPause && event.syllable !== "_") parts.push("nota " + midiName(clamp(Math.round(Number(event.midi) || 60), 0, 127)));
+        parts.push("vogal " + (event.vowelOverride || "auto"));
+      } else if (track.engine === "drums") {
+        parts.push("peça " + (event.isPause ? "_" : (event.instrument || "-")));
+        parts.push("art. " + (event.articulation || "auto"));
+      } else {
+        parts.push(event.noteType === "pause" || event.isPause ? "pausa" : (event.noteType === "chord" ? "acorde " + getTimelineBlockLabel(track, event) : "nota " + getTimelineBlockLabel(track, event)));
+        parts.push("art. " + (event.articulation || "auto"));
+      }
+      parts.push(formatNumber(Number(event.duration) || 0) + " tempo(s)");
+      parts.push("din. " + formatEventDynamic(event));
+      return parts.join(" · ");
+    }
+
+    function renderTimeline() {
+      const inner = $("timelineInner");
+      const ruler = $("timelineRuler");
+      const tracksEl = $("timelineTracks");
+      const playhead = $("timelinePlayhead");
+      const info = $("timelineInfo");
+      if (!inner || !ruler || !tracksEl || !playhead || !state) return;
+
+      const tracks = getActiveTracks();
+      const parts = getTimeParts();
+      const beatsPerBar = parts.beatsPerBar > 0 ? parts.beatsPerBar : 4;
+      const beats = totalBeats();
+      const span = Math.max(beats, beatsPerBar);
+      const barCount = Math.max(1, Math.ceil(span / beatsPerBar));
+      const canvasWidth = span * TIMELINE_SCALE + 24;
+
+      inner.style.width = (TIMELINE_LABEL_W + canvasWidth) + "px";
+      ruler.innerHTML = "";
+      tracksEl.innerHTML = "";
+
+      const rulerSpacer = document.createElement("div");
+      rulerSpacer.className = "timeline-ruler-spacer";
+      rulerSpacer.style.width = TIMELINE_LABEL_W + "px";
+      rulerSpacer.style.flexBasis = TIMELINE_LABEL_W + "px";
+      rulerSpacer.textContent = "Pista / tempo";
+
+      const rulerCanvas = document.createElement("div");
+      rulerCanvas.className = "timeline-ruler-canvas";
+      rulerCanvas.style.width = canvasWidth + "px";
+
+      for (let bar = 0; bar <= barCount; bar++) {
+        const x = bar * beatsPerBar * TIMELINE_SCALE;
+        if (x > canvasWidth) break;
+        const tick = document.createElement("div");
+        tick.className = "timeline-bar-tick";
+        tick.style.left = x + "px";
+        rulerCanvas.appendChild(tick);
+        if (bar < barCount) {
+          const label = document.createElement("div");
+          label.className = "timeline-bar-label";
+          label.style.left = x + "px";
+          label.textContent = String(bar + 1);
+          rulerCanvas.appendChild(label);
+        }
+      }
+
+      for (let beat = 0; beat <= span; beat++) {
+        const isBar = Math.abs(beat / beatsPerBar - Math.round(beat / beatsPerBar)) < 1e-6;
+        if (isBar) continue;
+        const tick = document.createElement("div");
+        tick.className = "timeline-beat-tick";
+        tick.style.left = (beat * TIMELINE_SCALE) + "px";
+        rulerCanvas.appendChild(tick);
+      }
+
+      ruler.append(rulerSpacer, rulerCanvas);
+
+      if (!tracks.length) {
+        const empty = document.createElement("div");
+        empty.className = "timeline-empty";
+        empty.textContent = "Nenhuma pista carregada.";
+        tracksEl.appendChild(empty);
+      }
+
+      tracks.forEach(function (track) {
+        const lane = document.createElement("div");
+        lane.className = "timeline-lane";
+        lane.setAttribute("data-track-id", track.id);
+
+        const label = document.createElement("div");
+        label.className = "timeline-lane-label";
+        label.style.width = TIMELINE_LABEL_W + "px";
+        label.style.flexBasis = TIMELINE_LABEL_W + "px";
+
+        const name = document.createElement("span");
+        name.className = "timeline-lane-name";
+        const flags = (track.mute ? " [M]" : "") + (track.solo ? " [S]" : "");
+        name.textContent = track.id + flags;
+        const meta = document.createElement("span");
+        meta.className = "timeline-lane-meta";
+        meta.textContent = track.engine + " · " + track.timbre + " · vol " + Math.round((Number(track.vol) || 0) * 100) + "%";
+        label.append(name, meta);
+
+        const canvas = document.createElement("div");
+        canvas.className = "timeline-lane-canvas";
+        canvas.style.width = canvasWidth + "px";
+
+        for (let bar = 0; bar <= barCount; bar++) {
+          const x = bar * beatsPerBar * TIMELINE_SCALE;
+          if (x > canvasWidth) break;
+          const line = document.createElement("div");
+          line.className = "timeline-lane-bar";
+          line.style.left = x + "px";
+          canvas.appendChild(line);
+        }
+        for (let beat = 0; beat <= span; beat++) {
+          const isBar = Math.abs(beat / beatsPerBar - Math.round(beat / beatsPerBar)) < 1e-6;
+          if (isBar) continue;
+          const line = document.createElement("div");
+          line.className = "timeline-lane-beat";
+          line.style.left = (beat * TIMELINE_SCALE) + "px";
+          canvas.appendChild(line);
+        }
+
+        const events = Array.isArray(track.events) ? track.events : [];
+        let cursor = 0;
+        events.forEach(function (event, eventIndex) {
+          const duration = Math.max(0.05, Number(event.duration) || 0);
+          const isPause = event.isPause === true || event.noteType === "pause" || event.syllable === "_";
+          const isMelisma = track.engine === "vocal" && (event.isMelisma || event.syllable === "-" || event.syllable === "~");
+          const block = document.createElement("div");
+          block.className = "timeline-block engine-" + track.engine +
+            (isPause ? " pause" : "") + (isMelisma ? " melisma" : "") +
+            (event.noteType === "chord" ? " chord" : "");
+          block.style.left = (cursor * TIMELINE_SCALE + 1) + "px";
+          block.style.width = Math.max(18, duration * TIMELINE_SCALE - 3) + "px";
+          block.textContent = getTimelineBlockLabel(track, event);
+          block.title = getTimelineBlockTitle(track, event);
+          block.setAttribute("data-track-id", track.id);
+          block.setAttribute("data-event-index", String(eventIndex));
+          block.setAttribute("data-line-index", String(event.lineIndex));
+          block.addEventListener("click", function (clickEvent) {
+            if (clickEvent && typeof clickEvent.stopPropagation === "function") clickEvent.stopPropagation();
+            openSurgicalModal(track.id, eventIndex);
+          });
+          canvas.appendChild(block);
+          cursor += duration;
+        });
+
+        lane.append(label, canvas);
+        tracksEl.appendChild(lane);
+      });
+
+      if (info) {
+        info.textContent = tracks.length + " pista(s) · " + formatNumber(beats) + " tempo(s) · " + state.timeSignature;
+      }
+      if (audio.playing) {
+        playhead.style.display = "block";
+      } else {
+        playhead.style.display = "none";
+        playhead.style.left = TIMELINE_LABEL_W + "px";
+      }
+    }
+
+    /* ---------------- Mixer multipista ---------------- */
+
+    function formatPanLabel(pan) {
+      const value = clamp(Number(pan) || 0, -1, 1);
+      if (Math.abs(value) < 0.005) return "C";
+      return value < 0 ? "L " + Math.round(-value * 100) : "R " + Math.round(value * 100);
+    }
+
+    function renderMixer() {
+      const list = $("mixerList");
+      if (!list) return;
+      list.innerHTML = "";
+      const tracks = getActiveTracks();
+      const summary = $("mixerSummary");
+      if (summary) summary.textContent = tracks.length + " pista(s)";
+      if (!tracks.length) {
+        const empty = document.createElement("div");
+        empty.className = "mixer-empty";
+        empty.textContent = "Nenhuma pista carregada.";
+        list.appendChild(empty);
+        return;
+      }
+
+      tracks.forEach(function (track) {
+        const card = document.createElement("div");
+        card.className = "mixer-track";
+        card.setAttribute("data-track-id", track.id);
+
+        const head = document.createElement("div");
+        head.className = "mixer-head";
+        const info = document.createElement("div");
+        info.className = "mixer-info";
+        const name = document.createElement("span");
+        name.className = "mixer-id";
+        name.textContent = track.id;
+        const engine = document.createElement("span");
+        engine.className = "mixer-engine";
+        engine.textContent = track.engine;
+        info.append(name, engine);
+
+        const ms = document.createElement("div");
+        ms.className = "mixer-ms";
+        const muteBtn = document.createElement("button");
+        muteBtn.type = "button";
+        muteBtn.textContent = "M";
+        muteBtn.title = "Mute";
+        if (track.mute) muteBtn.classList.add("active-mute");
+        muteBtn.addEventListener("click", function () {
+          track.mute = !track.mute;
+          saveState();
+          renderMixer();
+          updateLiveTrackBuses();
+        });
+        const soloBtn = document.createElement("button");
+        soloBtn.type = "button";
+        soloBtn.textContent = "S";
+        soloBtn.title = "Solo";
+        if (track.solo) soloBtn.classList.add("active-solo");
+        soloBtn.addEventListener("click", function () {
+          track.solo = !track.solo;
+          saveState();
+          renderMixer();
+          updateLiveTrackBuses();
+        });
+        ms.append(muteBtn, soloBtn);
+        head.append(info, ms);
+
+        const controls = document.createElement("div");
+        controls.className = "mixer-controls";
+
+        const timbreLabel = document.createElement("label");
+        const timbreTitle = document.createElement("span");
+        timbreTitle.textContent = "Timbre";
+        const timbreSelect = document.createElement("select");
+        (ENGINE_PRESETS[track.engine] || []).forEach(function (preset) {
+          const option = document.createElement("option");
+          option.value = preset;
+          option.textContent = preset;
+          timbreSelect.appendChild(option);
+        });
+        timbreSelect.value = track.timbre;
+        timbreSelect.addEventListener("change", function () {
+          track.timbre = timbreSelect.value;
+          saveState();
+          syncTrackHeaderToDsl(track);
+          if (audio.playing) startLive();
+        });
+        timbreLabel.append(timbreTitle, timbreSelect);
+
+        const volLabel = document.createElement("label");
+        const volTitle = document.createElement("span");
+        const volName = document.createElement("span");
+        volName.textContent = "Vol";
+        const volValue = document.createElement("span");
+        volValue.textContent = Math.round(track.vol * 100) + "%";
+        volTitle.append(volName, volValue);
+        const volInput = document.createElement("input");
+        volInput.type = "range";
+        volInput.min = "0";
+        volInput.max = "1";
+        volInput.step = "0.01";
+        volInput.value = String(track.vol);
+        volInput.addEventListener("input", function () {
+          track.vol = clamp(Number(volInput.value) || 0, 0, 1);
+          volValue.textContent = Math.round(track.vol * 100) + "%";
+          syncTrackHeaderToDsl(track);
+          updateLiveTrackBuses();
+        });
+        volInput.addEventListener("change", function () {
+          track.vol = clamp(Number(volInput.value) || 0, 0, 1);
+          volInput.value = String(track.vol);
+          volValue.textContent = Math.round(track.vol * 100) + "%";
+          syncTrackHeaderToDsl(track);
+          updateLiveTrackBuses();
+          saveState();
+        });
+        volLabel.append(volTitle, volInput);
+
+        const panLabel = document.createElement("label");
+        const panTitle = document.createElement("span");
+        const panName = document.createElement("span");
+        panName.textContent = "Pan";
+        const panValue = document.createElement("span");
+        panValue.textContent = formatPanLabel(track.pan);
+        panTitle.append(panName, panValue);
+        const panInput = document.createElement("input");
+        panInput.type = "range";
+        panInput.min = "-1";
+        panInput.max = "1";
+        panInput.step = "0.05";
+        panInput.value = String(track.pan);
+        panInput.addEventListener("input", function () {
+          track.pan = clamp(Number(panInput.value) || 0, -1, 1);
+          panValue.textContent = formatPanLabel(track.pan);
+          syncTrackHeaderToDsl(track);
+          updateLiveTrackBuses();
+        });
+        panInput.addEventListener("change", function () {
+          track.pan = clamp(Number(panInput.value) || 0, -1, 1);
+          panInput.value = String(track.pan);
+          panValue.textContent = formatPanLabel(track.pan);
+          syncTrackHeaderToDsl(track);
+          updateLiveTrackBuses();
+          saveState();
+        });
+        panLabel.append(panTitle, panInput);
+
+        const octaveLabel = document.createElement("label");
+        const octaveTitle = document.createElement("span");
+        octaveTitle.textContent = "Oitava";
+        const octaveSelect = document.createElement("select");
+        [-2, -1, 0, 1, 2].forEach(function (value) {
+          const option = document.createElement("option");
+          option.value = String(value);
+          option.textContent = value > 0 ? "+" + value : String(value);
+          octaveSelect.appendChild(option);
+        });
+        octaveSelect.value = String(clamp(Math.round(Number(track.octave) || 0), -2, 2));
+        octaveSelect.addEventListener("change", function () {
+          track.octave = clamp(Math.round(Number(octaveSelect.value) || 0), -2, 2);
+          saveState();
+          syncTrackHeaderToDsl(track);
+          if (audio.playing) startLive();
+        });
+        octaveLabel.append(octaveTitle, octaveSelect);
+
+        controls.append(timbreLabel, octaveLabel, volLabel, panLabel);
+        card.append(head, controls);
+        list.appendChild(card);
+      });
     }
 
     /* ---------------- Modal de edição ---------------- */
@@ -1059,9 +2574,12 @@
       $("pitchLabel").textContent = midiName(note.midi);
       $("noteDuration").value = String(note.duration);
 
+      refreshTrackMetrics();
       saveState();
       renderPiano();
-      writeDsl();
+      const vocalTrack = findPrimaryVocalTrack(getActiveTracks());
+      if (vocalTrack) syncEventLineToDsl(vocalTrack, note);
+      else writeDsl();
     }
 
     function shiftPitch(delta) {
@@ -1093,6 +2611,178 @@
       renderPiano();
       writeDsl();
       showStatus("Nota excluída");
+    }
+
+    /* ---------------- Modal de ajuste cirúrgico (timeline) ---------------- */
+
+    function populateSurgicalVowelOptions(selected) {
+      const select = $("surgicalVowel");
+      if (!select) return;
+      select.innerHTML = "";
+      ALLOWED_VOWELS.forEach(function (vowel) {
+        const option = document.createElement("option");
+        option.value = vowel;
+        option.textContent = vowel;
+        select.appendChild(option);
+      });
+      select.value = ALLOWED_VOWELS.indexOf(selected) >= 0 ? selected : "auto";
+    }
+
+    function populateSurgicalDynamicOptions(currentLabel, currentValue) {
+      const select = $("surgicalDynamic");
+      if (!select) return;
+      const base = [
+        ["pp", "pp (0.45)"], ["mp", "mp (0.65)"], ["mf", "mf (0.85)"],
+        ["f", "f (1.0)"], ["ff", "ff (1.15)"]
+      ];
+      const label = currentLabel ? String(currentLabel) : "mf";
+      if (!base.some(function (entry) { return entry[0] === label; })) {
+        base.push([label, label + " (" + formatDecimalValue(currentValue) + ")"]);
+      }
+      select.innerHTML = "";
+      base.forEach(function (entry) {
+        const option = document.createElement("option");
+        option.value = entry[0];
+        option.textContent = entry[1];
+        select.appendChild(option);
+      });
+      select.value = label;
+    }
+
+    function openSurgicalModal(trackId, eventIndex) {
+      const track = findTrackById(trackId);
+      const event = track && track.events ? track.events[eventIndex] : null;
+      if (!track || !event) return;
+      selectedSurgical = { trackId: track.id, eventIndex: eventIndex };
+      $("surgicalContext").textContent = track.id + " · " + track.engine + " · " + track.timbre +
+        " · linha " + (Number.isInteger(event.lineIndex) && event.lineIndex >= 0 ? event.lineIndex + 1 : "—");
+      $("surgicalError").textContent = "";
+      $("surgicalDuration").value = String(event.duration != null ? event.duration : 1);
+
+      const tokenRow = $("surgicalTokenRow");
+      const typeRow = $("surgicalTypeRow");
+      const drumRow = $("surgicalDrumRow");
+      const vowelRow = $("surgicalVowelRow");
+      const articulationRow = $("surgicalArticulationRow");
+
+      if (track.engine === "vocal") {
+        tokenRow.hidden = false;
+        typeRow.hidden = true;
+        drumRow.hidden = true;
+        vowelRow.hidden = false;
+        articulationRow.hidden = true;
+        $("surgicalTokenLabel").textContent = "Sílaba";
+        $("surgicalToken").value = event.syllable || "-";
+        $("surgicalNoteLabel").textContent = "Nota";
+        const isPause = event.isPause || event.syllable === "_";
+        $("surgicalNote").value = isPause ? "-" : midiName(clamp(Math.round(Number(event.midi) || 60), 0, 127));
+        $("surgicalNote").placeholder = "C4 ou - em pausa";
+        populateSurgicalVowelOptions(event.vowelOverride || "auto");
+      } else if (track.engine === "drums") {
+        tokenRow.hidden = true;
+        typeRow.hidden = true;
+        drumRow.hidden = false;
+        vowelRow.hidden = true;
+        articulationRow.hidden = false;
+        const isPause = event.isPause || event.noteType === "pause" || !event.instrument;
+        $("surgicalDrum").value = isPause ? "_" : event.instrument;
+        $("surgicalNoteLabel").textContent = "Nota (opcional)";
+        $("surgicalNote").value = isPause ? "-" : midiName(clamp(Math.round(Number(event.midi != null ? event.midi : DRUM_DEFAULT_MIDI[event.instrument] || 60)) || 60, 0, 127));
+        $("surgicalNote").placeholder = "C2, F#2 ou -";
+        $("surgicalArticulation").value = event.articulation || "auto";
+      } else {
+        tokenRow.hidden = true;
+        typeRow.hidden = false;
+        drumRow.hidden = true;
+        vowelRow.hidden = true;
+        articulationRow.hidden = false;
+        const isPause = event.isPause || event.noteType === "pause";
+        $("surgicalType").value = isPause ? "_" : (event.noteType === "chord" ? "chord" : "note");
+        $("surgicalNoteLabel").textContent = "Nota ou acorde [...]";
+        if (isPause) {
+          $("surgicalNote").value = "-";
+        } else if (event.noteType === "chord") {
+          const midis = Array.isArray(event.midis) && event.midis.length ? event.midis : [60];
+          $("surgicalNote").value = "[" + midis.map(function (value) {
+            return midiName(clamp(Math.round(Number(value)) || 60, 0, 127));
+          }).join(" ") + "]";
+        } else {
+          const value = event.midi != null ? event.midi
+            : Array.isArray(event.midis) && event.midis.length ? event.midis[0] : 60;
+          $("surgicalNote").value = midiName(clamp(Math.round(Number(value)) || 60, 0, 127));
+        }
+        $("surgicalNote").placeholder = "C4 ou [C3 E3 G3]";
+        $("surgicalArticulation").value = event.articulation || "auto";
+      }
+
+      populateSurgicalDynamicOptions(formatEventDynamic(event), getEventDynamic(event));
+      $("surgicalModal").hidden = false;
+    }
+
+    function closeSurgicalModal() {
+      selectedSurgical = null;
+      const modal = $("surgicalModal");
+      if (modal) modal.hidden = true;
+      const error = $("surgicalError");
+      if (error) error.textContent = "";
+    }
+
+    function saveSurgicalModal() {
+      if (!selectedSurgical) return;
+      const track = findTrackById(selectedSurgical.trackId);
+      const event = track && track.events ? track.events[selectedSurgical.eventIndex] : null;
+      if (!track || !event) return;
+      const lineNo = Number.isInteger(event.lineIndex) && event.lineIndex >= 0 ? event.lineIndex + 1 : 1;
+      const durationToken = String($("surgicalDuration").value == null ? "" : $("surgicalDuration").value).trim();
+      const dynamicToken = String($("surgicalDynamic").value || "mf").trim() || "mf";
+      let parsed;
+
+      if (track.engine === "vocal") {
+        const token = String($("surgicalToken").value || "").normalize("NFC").trim() || "-";
+        const vowel = $("surgicalVowel").value || "auto";
+        let noteToken = String($("surgicalNote").value || "").trim();
+        if (token === "_") noteToken = "-";
+        else if (!noteToken) noteToken = "-";
+        parsed = parseVocalEvent([token, noteToken, durationToken, vowel, dynamicToken], event.lineIndex, lineNo);
+      } else if (track.engine === "drums") {
+        const instrument = $("surgicalDrum").value || "_";
+        const articulation = String($("surgicalArticulation").value || "auto").trim() || "auto";
+        let noteToken = String($("surgicalNote").value || "").trim();
+        if (instrument === "_") noteToken = "-";
+        else if (!noteToken) noteToken = "-";
+        parsed = parseDrumEvent([instrument, noteToken, durationToken, articulation, dynamicToken], event.lineIndex, lineNo);
+      } else {
+        const type = $("surgicalType").value || "note";
+        const articulation = String($("surgicalArticulation").value || "auto").trim() || "auto";
+        let noteToken = String($("surgicalNote").value || "").trim();
+        if (type === "_") noteToken = "-";
+        else if (type === "chord") {
+          if (!noteToken) noteToken = "[]";
+          if (noteToken.charAt(0) !== "[") noteToken = "[" + noteToken + "]";
+        } else if (!noteToken) {
+          noteToken = "-";
+        }
+        parsed = parseInstrumentEvent([type, noteToken, durationToken, articulation, dynamicToken], event.lineIndex, lineNo);
+      }
+
+      if (parsed.error) {
+        $("surgicalError").textContent = parsed.error;
+        return;
+      }
+
+      const updated = parsed.event;
+      const oldLineIndex = event.lineIndex;
+      Object.keys(event).forEach(function (key) { delete event[key]; });
+      Object.keys(updated).forEach(function (key) { event[key] = updated[key]; });
+      event.lineIndex = oldLineIndex;
+
+      refreshTrackMetrics();
+      saveState();
+      syncEventLineToDsl(track, event);
+      renderPiano();
+      renderDslAudit();
+      closeSurgicalModal();
+      showStatus("Evento atualizado: " + track.id + " (linha " + (event.lineIndex + 1) + ")");
     }
 
     /* ---------------- Motor acústico ---------------- */
@@ -1127,6 +2817,8 @@
       source.buffer = getNoiseBuffer(ctx, duration + 0.03);
       const filter = ctx.createBiquadFilter();
       filter.type = filterType;
+      filter.frequency.value = frequency;
+      filter.Q.value = q;
       filter.frequency.setValueAtTime(frequency, start);
       filter.Q.setValueAtTime(q, start);
       const gain = ctx.createGain();
@@ -1178,8 +2870,11 @@
       return 1200;
     }
 
-    function createVoiceBlock(ctx, destination, block, passStart, profile) {
+    function createVoiceBlock(ctx, destination, block, passStart, profile, voiceOptions) {
       const nodes = [];
+      const voiceProfile = getVoiceProfile(profile);
+      const speechMode = block.speech === true || !!(voiceOptions && voiceOptions.speech);
+      const dynamicGain = clamp(Number(block.dynamics != null ? block.dynamics : DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
       const t0 = passStart + block.start;
       const total = Math.max(0.05, block.duration);
       const end = t0 + total;
@@ -1187,17 +2882,23 @@
       const releaseEnd = end + releaseExtension;
 
       const firstSegment = block.segments[0];
-      const plosiveClosure = /[ptkbdg]/.test(block.onset || "") ? Math.min(0.025, Math.max(0, firstSegment.duration * 0.25)) : 0;
-      const attackT0 = t0 + plosiveClosure;
+      const isVoicelessPlosive = /^[ptk]/.test(String(block.onset || "").toLowerCase());
+      const closureLimit = speechMode ? Math.min(0.020, total * 0.18) : 0.025;
+      const plosiveClosure = /[ptkbdg]/.test(block.onset || "")
+        ? Math.min(closureLimit, Math.max(0, firstSegment.duration * 0.25))
+        : 0;
+      const voiceOnset = t0 + plosiveClosure;
+      const attackT0 = voiceOnset;
 
       const blockGain = ctx.createGain();
       blockGain.gain.setValueAtTime(0.0001, t0);
-      blockGain.gain.linearRampToValueAtTime(1, attackT0 + 0.015);
-      blockGain.gain.setValueAtTime(1, Math.max(attackT0 + 0.015, end - 0.015));
+      blockGain.gain.setValueAtTime(0.0001, voiceOnset);
+      blockGain.gain.linearRampToValueAtTime(1, voiceOnset + 0.015);
+      blockGain.gain.setValueAtTime(1, Math.max(voiceOnset + 0.015, end - 0.015));
       blockGain.gain.linearRampToValueAtTime(0.0001, releaseEnd);
 
       const out = ctx.createGain();
-      out.gain.value = OUTPUT_GAIN;
+      out.gain.value = OUTPUT_GAIN * dynamicGain;
       blockGain.connect(out);
       out.connect(destination);
       nodes.push(blockGain, out);
@@ -1212,15 +2913,24 @@
       nodes.push(glottalBus, glottalLP);
 
       const firstFreq = midiToFrequency(firstSegment.midi);
-      const scoopFreq = firstFreq * Math.pow(2, -35 / 1200);
+      const scoopFreq = speechMode ? firstFreq : firstFreq * Math.pow(2, -35 / 1200);
       const saws = [];
+      const detunes = voiceProfile.solo ? [0] : [-7, 7];
 
-      [-7, 7].forEach(function (detune) {
+      function scheduleBaseFrequency(param, osc) {
+        if (speechMode) {
+          param.setValueAtTime(firstFreq, t0);
+        } else {
+          param.setValueAtTime(scoopFreq, t0);
+          param.exponentialRampToValueAtTime(firstFreq, t0 + 0.045);
+        }
+      }
+
+      detunes.forEach(function (detune) {
         const osc = ctx.createOscillator();
         osc.type = "sawtooth";
         osc.detune.value = detune;
-        osc.frequency.setValueAtTime(scoopFreq, t0);
-        osc.frequency.exponentialRampToValueAtTime(firstFreq, t0 + 0.045);
+        scheduleBaseFrequency(osc.frequency, osc);
         const gain = ctx.createGain();
         gain.gain.value = 0.16;
         osc.connect(gain);
@@ -1233,8 +2943,7 @@
 
       const sub = ctx.createOscillator();
       sub.type = "sine";
-      sub.frequency.setValueAtTime(scoopFreq, t0);
-      sub.frequency.exponentialRampToValueAtTime(firstFreq, t0 + 0.045);
+      scheduleBaseFrequency(sub.frequency, sub);
       const subGain = ctx.createGain();
       subGain.gain.value = 0.08;
       sub.connect(subGain);
@@ -1256,7 +2965,7 @@
       vibrato.frequency.value = 5.5;
       const vibratoGain = ctx.createGain();
       vibratoGain.gain.setValueAtTime(0, t0);
-      if (end > t0 + 0.22) {
+      if (!speechMode && end > t0 + 0.22) {
         vibratoGain.gain.setValueAtTime(0, t0 + 0.2);
         vibratoGain.gain.linearRampToValueAtTime(7, Math.min(t0 + 0.45, end - 0.01));
       }
@@ -1268,7 +2977,7 @@
       nodes.push(vibrato, vibratoGain);
 
       const nasal = /[ãẽĩõũ]/.test(block.nucleus || "");
-      const baseFormants = getFormants(block.nucleus, state.timbre);
+      const baseFormants = getFormants(block.nucleus, voiceProfile);
       const qValues = [9, 11, 13, 15];
       const formantGains = [2.0, 2.3, 1.8, 1.2];
       if (nasal) formantGains[0] = 0.22;
@@ -1276,7 +2985,7 @@
       const coarticulation = getCoarticulation(block.onset);
       const coEnd = Math.min(t0 + 0.055, t0 + Math.max(0.02, firstSegment.duration * 0.5));
       const diphthongTarget = DIPHTHONG_TARGET[block.nucleus] || null;
-      const diphthongFormants = diphthongTarget ? getFormants(diphthongTarget, state.timbre) : null;
+      const diphthongFormants = diphthongTarget ? getFormants(diphthongTarget, voiceProfile) : null;
       const diphthongStart = Math.max(t0 + 0.056, t0 + firstSegment.duration * 0.45);
       const diphthongEnd = Math.max(diphthongStart + 0.01, t0 + firstSegment.duration);
 
@@ -1285,6 +2994,7 @@
         const filter = ctx.createBiquadFilter();
         filter.type = "bandpass";
         filter.Q.value = qValues[i];
+        filter.frequency.value = baseFormants[i];
 
         const offset = i === 0 ? coarticulation.f1 : i === 1 ? coarticulation.f2 : i === 2 ? coarticulation.f3 : null;
         if (offset) {
@@ -1309,7 +3019,7 @@
 
       block.segments.forEach(function (segment, index) {
         if (index === 0) return;
-        const target = getFormants(segment.nucleus, state.timbre);
+        const target = getFormants(segment.nucleus, voiceProfile);
         const at = passStart + segment.start;
         for (let i = 0; i < 4; i++) {
           formantFilters[i].frequency.exponentialRampToValueAtTime(target[i], at + 0.035);
@@ -1319,6 +3029,8 @@
       if (nasal) {
         const nasalFilter = ctx.createBiquadFilter();
         nasalFilter.type = "bandpass";
+        nasalFilter.frequency.value = 280;
+        nasalFilter.Q.value = 4.0;
         nasalFilter.frequency.setValueAtTime(280, t0);
         nasalFilter.Q.setValueAtTime(4.0, t0);
         const nasalGain = ctx.createGain();
@@ -1337,7 +3049,8 @@
         } else if (coarticulation.voiced) {
           nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, attackT0, noiseDuration, 0.09, "lowpass", 420, 0.9));
         } else {
-          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, attackT0, noiseDuration, 0.14, "bandpass", onsetNoiseFrequency(block.onset), 1.6));
+          const burstStart = isVoicelessPlosive ? Math.max(0, voiceOnset - 0.015) : attackT0;
+          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, burstStart, noiseDuration, 0.14, "bandpass", onsetNoiseFrequency(block.onset), 1.6));
         }
       }
 
@@ -1350,34 +3063,151 @@
       return nodes;
     }
 
-    function schedulePass(ctx, destination, sequence, secondsPerBeat, startAt) {
+    function getEventDynamic(event) {
+      const source = event && event.dynamics != null ? event.dynamics
+        : event && event.velocity != null ? event.velocity : DEFAULT_DYNAMIC_VALUE;
+      const value = Number(source);
+      return clamp(Number.isFinite(value) ? value : DEFAULT_DYNAMIC_VALUE, 0.1, 1.2);
+    }
+
+    function transposeMidi(midi, octave) {
+      const shift = clamp(Math.round(Number(octave) || 0), -2, 2) * 12;
+      return clamp(Math.round(Number(midi) || 0) + shift, 0, 127);
+    }
+
+    function pushNodes(target, source) {
+      if (!source) return;
+      for (let i = 0; i < source.length; i++) target.push(source[i]);
+    }
+
+    function hasSoloTrack(tracks) {
+      return (Array.isArray(tracks) ? tracks : []).some(function (track) { return !!(track && track.solo); });
+    }
+
+    function isTrackAudible(track, tracks) {
+      const anySolo = hasSoloTrack(tracks);
+      if (anySolo) return !!(track && track.solo);
+      return !(track && track.mute);
+    }
+
+    function getTrackOutputGain(track, tracks) {
+      const volSource = track && Number.isFinite(Number(track.vol)) ? Number(track.vol) : 0.85;
+      const vol = clamp(volSource, 0, 1);
+      return isTrackAudible(track, tracks) ? vol : 0;
+    }
+
+    function createMasterCompressor(ctx) {
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -16;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.25;
+      return compressor;
+    }
+
+    function applyBusMixImmediate(bus, tracks) {
+      bus.gain.gain.value = getTrackOutputGain(bus.track, tracks);
+      if (bus.panner && bus.panner.pan) {
+        bus.panner.pan.value = clamp(Number(bus.track.pan) || 0, -1, 1);
+      }
+    }
+
+    function updateLiveTrackBuses() {
+      if (!audio.ctx || !audio.buses || audio.ctx.state === "closed") return;
+      const now = audio.ctx.currentTime;
+      const tracks = state && Array.isArray(state.tracks) ? state.tracks : [];
+      audio.buses.forEach(function (bus) {
+        const targetGain = getTrackOutputGain(bus.track, tracks);
+        const targetPan = clamp(Number(bus.track.pan) || 0, -1, 1);
+        try {
+          bus.gain.gain.cancelScheduledValues(now);
+          bus.gain.gain.setTargetAtTime(targetGain, now, 0.012);
+        } catch (err) {
+          bus.gain.gain.value = targetGain;
+        }
+        if (bus.panner && bus.panner.pan) {
+          try {
+            bus.panner.pan.cancelScheduledValues(now);
+            bus.panner.pan.setTargetAtTime(targetPan, now, 0.012);
+          } catch (err) {
+            bus.panner.pan.value = targetPan;
+          }
+        }
+      });
+    }
+
+    function buildMultitrackGraph(ctx, destination, tracks) {
+      const list = Array.isArray(tracks) ? tracks : [];
+      const compressor = createMasterCompressor(ctx);
+      const master = ctx.createGain();
+      master.gain.value = 0.9;
+      compressor.connect(master);
+      master.connect(destination);
+
+      const buses = [];
+      const busByTrackId = Object.create(null);
+      const nodes = [compressor, master];
+
+      list.forEach(function (track) {
+        const gain = ctx.createGain();
+        const panner = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : ctx.createGain();
+        gain.connect(panner);
+        panner.connect(compressor);
+        const bus = { trackId: track.id, track: track, gain: gain, panner: panner };
+        applyBusMixImmediate(bus, list);
+        buses.push(bus);
+        busByTrackId[track.id] = bus;
+        nodes.push(gain, panner);
+      });
+
+      return {
+        compressor: compressor,
+        master: master,
+        buses: buses,
+        busByTrackId: busByTrackId,
+        nodes: nodes
+      };
+    }
+
+    function scheduleVocalTrack(ctx, destination, track, options) {
+      const notes = Array.isArray(track.events) ? track.events : [];
+      const sequence = getG2PSequence(notes);
+      const secondsPerBeat = options.secondsPerBeat;
+      const startAt = options.startAt;
+      const speech = !!options.speech;
+      const profile = getVoiceProfile(track.timbre);
+      const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
       let cursor = 0;
       const blocks = [];
       let current = null;
 
-      state.notes.forEach(function (note, index) {
-        const duration = Math.max(0.01, note.duration * secondsPerBeat);
+      notes.forEach(function (note, index) {
+        const duration = Math.max(0.01, (Number(note.duration) || 0) * secondsPerBeat);
         const phoneme = sequence[index] || { onset: "", nucleus: "a", coda: "", pause: false, melisma: false };
 
-        if (note.syllable === "_") {
+        if (note.syllable === "_" || note.isPause) {
           current = null;
           cursor += duration;
           return;
         }
 
-        const isMelisma = note.syllable === "-" || note.syllable === "~";
+        const midi = transposeMidi(note.midi, octave);
+        const isMelisma = note.syllable === "-" || note.syllable === "~" || note.isMelisma;
         if (isMelisma && current) {
-          current.segments.push({ start: cursor, duration: duration, midi: note.midi, nucleus: phoneme.nucleus || current.nucleus });
+          current.segments.push({ start: cursor, duration: duration, midi: midi, nucleus: phoneme.nucleus || current.nucleus });
           current.duration += duration;
         } else {
           current = {
             start: cursor,
             duration: duration,
-            midi: note.midi,
+            midi: midi,
             nucleus: phoneme.nucleus || "a",
             onset: isMelisma ? "" : (phoneme.onset || ""),
             coda: isMelisma ? "" : (phoneme.coda || ""),
-            segments: [{ start: cursor, duration: duration, midi: note.midi, nucleus: phoneme.nucleus || "a" }]
+            dynamics: getEventDynamic(note),
+            speech: speech,
+            segments: [{ start: cursor, duration: duration, midi: midi, nucleus: phoneme.nucleus || "a" }]
           };
           blocks.push(current);
         }
@@ -1391,14 +3221,417 @@
         }
       });
 
-      const profile = VOICE_PROFILES[state.timbre] || VOICE_PROFILES["Tenor Synth"];
       const nodes = [];
       blocks.forEach(function (block) {
-        const blockNodes = createVoiceBlock(ctx, destination, block, startAt, profile);
-        for (let i = 0; i < blockNodes.length; i++) nodes.push(blockNodes[i]);
+        pushNodes(nodes, createVoiceBlock(ctx, destination, block, startAt, profile, { speech: speech }));
       });
 
       return { duration: cursor, nodes: nodes };
+    }
+
+    function createBassVoice(ctx, destination, midi, durationSec, dynamic, preset, t0, nodes) {
+      const freq = midiToFrequency(midi);
+      const isCello = /cello/i.test(String(preset || ""));
+      const cutoff = isCello ? 1100 : 650;
+      const attack = isCello ? 0.060 : 0.008;
+      const release = isCello ? 0.16 : 0.09;
+      const duration = Math.max(0.04, durationSec);
+      const end = t0 + duration;
+      const peak = 0.55 * dynamic;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = cutoff;
+      filter.Q.value = 0.7;
+
+      const saw = ctx.createOscillator();
+      saw.type = "sawtooth";
+      saw.frequency.setValueAtTime(freq, t0);
+      const sawGain = ctx.createGain();
+      sawGain.gain.value = 0.18;
+
+      const sub = ctx.createOscillator();
+      sub.type = "triangle";
+      sub.frequency.setValueAtTime(freq / 2, t0);
+      const subGain = ctx.createGain();
+      subGain.gain.value = 0.14;
+
+      const voiceGain = ctx.createGain();
+      const attackEnd = t0 + Math.min(attack, Math.max(0.015, duration));
+      const releaseStart = Math.max(attackEnd, end);
+      voiceGain.gain.setValueAtTime(0.0001, t0);
+      voiceGain.gain.linearRampToValueAtTime(peak, attackEnd);
+      voiceGain.gain.setValueAtTime(peak, releaseStart);
+      voiceGain.gain.linearRampToValueAtTime(0.0001, releaseStart + release);
+
+      saw.connect(sawGain);
+      sawGain.connect(filter);
+      sub.connect(subGain);
+      subGain.connect(filter);
+      filter.connect(voiceGain);
+      voiceGain.connect(destination);
+
+      saw.start(t0);
+      sub.start(t0);
+      saw.stop(releaseStart + release + 0.02);
+      sub.stop(releaseStart + release + 0.02);
+      nodes.push(filter, saw, sawGain, sub, subGain, voiceGain);
+    }
+
+    function scheduleBassTrack(ctx, destination, track, options) {
+      const events = Array.isArray(track.events) ? track.events : [];
+      const secondsPerBeat = options.secondsPerBeat;
+      const startAt = options.startAt;
+      const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
+      const nodes = [];
+      let cursor = 0;
+
+      events.forEach(function (event) {
+        const duration = Math.max(0.04, (Number(event.duration) || 0) * secondsPerBeat);
+        if (!event.isPause && event.noteType !== "pause") {
+          const sourceMidi = event.midi != null ? event.midi
+            : event.midis && event.midis.length ? event.midis[0] : 60;
+          const midi = transposeMidi(sourceMidi, octave);
+          createBassVoice(ctx, destination, midi, duration, getEventDynamic(event), track.timbre, startAt + cursor, nodes);
+        }
+        cursor += duration;
+      });
+
+      return { duration: cursor, nodes: nodes };
+    }
+
+    function createPluckVoice(ctx, destination, midi, durationSec, dynamic, preset, t0, nodes) {
+      const freq = midiToFrequency(midi);
+      const isHarp = /harp/i.test(String(preset || ""));
+      const cutoff = isHarp ? 4800 : 3200;
+      const duration = Math.max(0.06, durationSec);
+      const end = t0 + duration;
+      const peak = 0.55 * dynamic;
+
+      const maxDelay = Math.max(0.05, 2 / Math.max(20, freq));
+      const delay = ctx.createDelay(maxDelay);
+      delay.delayTime.value = 1 / freq;
+
+      const feedbackFilter = ctx.createBiquadFilter();
+      feedbackFilter.type = "lowpass";
+      feedbackFilter.frequency.value = cutoff;
+      feedbackFilter.Q.value = 0.7;
+
+      const feedback = ctx.createGain();
+      const rounds = Math.max(1, freq * duration);
+      const feedbackValue = clamp(Math.exp(-6.9 / rounds), 0.55, 0.9995);
+      feedback.gain.setValueAtTime(feedbackValue, t0);
+      feedback.gain.setValueAtTime(feedbackValue, end);
+      feedback.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
+
+      const outGain = ctx.createGain();
+      outGain.gain.setValueAtTime(0.0001, t0);
+      outGain.gain.linearRampToValueAtTime(peak, t0 + 0.004);
+      outGain.gain.setValueAtTime(peak, Math.max(t0 + 0.004, end));
+      outGain.gain.linearRampToValueAtTime(0.0001, end + 0.08);
+
+      delay.connect(feedbackFilter);
+      feedbackFilter.connect(feedback);
+      feedback.connect(delay);
+      feedbackFilter.connect(outGain);
+      outGain.connect(destination);
+
+      const burstDuration = isHarp ? 0.015 : 0.012;
+      const excitation = addNoiseBurst(ctx, delay, t0, burstDuration, 0.6, "lowpass", cutoff, 0.8);
+      nodes.push(delay, feedbackFilter, feedback, outGain);
+      pushNodes(nodes, excitation);
+    }
+
+    function schedulePluckTrack(ctx, destination, track, options) {
+      const events = Array.isArray(track.events) ? track.events : [];
+      const secondsPerBeat = options.secondsPerBeat;
+      const startAt = options.startAt;
+      const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
+      const nodes = [];
+      let cursor = 0;
+
+      events.forEach(function (event) {
+        const duration = Math.max(0.06, (Number(event.duration) || 0) * secondsPerBeat);
+        if (!event.isPause && event.noteType !== "pause") {
+          const source = event.noteType === "chord" && Array.isArray(event.midis) && event.midis.length
+            ? event.midis
+            : [event.midi != null ? event.midi : (event.midis && event.midis[0] != null ? event.midis[0] : 60)];
+          const dynamic = getEventDynamic(event);
+          source.forEach(function (midiValue) {
+            const midi = transposeMidi(midiValue, octave);
+            createPluckVoice(ctx, destination, midi, duration, dynamic, track.timbre, startAt + cursor, nodes);
+          });
+        }
+        cursor += duration;
+      });
+
+      return { duration: cursor, nodes: nodes };
+    }
+
+    function createWarmPadVoice(ctx, destination, midi, durationSec, dynamic, t0, nodes) {
+      const freq = midiToFrequency(midi);
+      const duration = Math.max(0.05, durationSec);
+      const end = t0 + duration;
+      const peak = 0.32 * dynamic;
+      const attack = Math.min(0.18, Math.max(0.02, duration));
+      const release = 0.25;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 1600;
+      filter.Q.value = 0.7;
+
+      const saw = ctx.createOscillator();
+      saw.type = "sawtooth";
+      saw.detune.value = -6;
+      saw.frequency.setValueAtTime(freq, t0);
+      const sawGain = ctx.createGain();
+      sawGain.gain.value = 0.10;
+
+      const triangle = ctx.createOscillator();
+      triangle.type = "triangle";
+      triangle.detune.value = 6;
+      triangle.frequency.setValueAtTime(freq, t0);
+      const triangleGain = ctx.createGain();
+      triangleGain.gain.value = 0.12;
+
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.setValueAtTime(0.0001, t0);
+      voiceGain.gain.linearRampToValueAtTime(peak, t0 + attack);
+      voiceGain.gain.setValueAtTime(peak, Math.max(t0 + attack, end));
+      voiceGain.gain.linearRampToValueAtTime(0.0001, Math.max(t0 + attack, end) + release);
+
+      saw.connect(sawGain);
+      sawGain.connect(filter);
+      triangle.connect(triangleGain);
+      triangleGain.connect(filter);
+      filter.connect(voiceGain);
+      voiceGain.connect(destination);
+
+      saw.start(t0);
+      triangle.start(t0);
+      saw.stop(end + release + 0.02);
+      triangle.stop(end + release + 0.02);
+      nodes.push(filter, saw, sawGain, triangle, triangleGain, voiceGain);
+    }
+
+    function createElectricKeysVoice(ctx, destination, midi, durationSec, dynamic, t0, nodes) {
+      const freq = midiToFrequency(midi);
+      const duration = Math.max(0.05, durationSec);
+      const end = t0 + duration;
+      const peak = 0.34 * dynamic;
+      const release = 0.22;
+
+      const carrier = ctx.createOscillator();
+      carrier.type = "sine";
+      carrier.frequency.setValueAtTime(freq, t0);
+
+      const modulator = ctx.createOscillator();
+      modulator.type = "sine";
+      modulator.frequency.setValueAtTime(freq * 2, t0);
+      const modGain = ctx.createGain();
+      modGain.gain.setValueAtTime(Math.max(0.001, freq * 2.8), t0);
+      modGain.gain.exponentialRampToValueAtTime(0.01, t0 + 0.15);
+      modulator.connect(modGain);
+      modGain.connect(carrier.frequency);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 2200;
+      filter.Q.value = 0.7;
+
+      const safetyFilter = ctx.createBiquadFilter();
+      safetyFilter.type = "lowpass";
+      safetyFilter.frequency.value = 2000;
+      safetyFilter.Q.value = 0.7;
+
+      const voiceGain = ctx.createGain();
+      const decayOffset = Math.min(Math.max(0.15, duration * 0.5), duration);
+      const decayAt = t0 + Math.max(0.006, decayOffset);
+      const sustainAt = Math.max(decayAt, end);
+      const sustainLevel = Math.max(0.0002, peak * 0.55);
+      voiceGain.gain.setValueAtTime(0.0001, t0);
+      voiceGain.gain.linearRampToValueAtTime(peak, t0 + 0.006);
+      voiceGain.gain.exponentialRampToValueAtTime(sustainLevel, decayAt);
+      voiceGain.gain.setValueAtTime(sustainLevel, sustainAt);
+      voiceGain.gain.linearRampToValueAtTime(0.0001, sustainAt + release);
+
+      carrier.connect(filter);
+      filter.connect(safetyFilter);
+      safetyFilter.connect(voiceGain);
+      voiceGain.connect(destination);
+
+      carrier.start(t0);
+      modulator.start(t0);
+      carrier.stop(end + release + 0.02);
+      modulator.stop(end + release + 0.02);
+      nodes.push(carrier, modulator, modGain, filter, safetyFilter, voiceGain);
+    }
+
+    function schedulePadTrack(ctx, destination, track, options) {
+      const events = Array.isArray(track.events) ? track.events : [];
+      const secondsPerBeat = options.secondsPerBeat;
+      const startAt = options.startAt;
+      const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
+      const isElectric = /electric/i.test(String(track.timbre || ""));
+      const nodes = [];
+      let cursor = 0;
+
+      events.forEach(function (event) {
+        const duration = Math.max(0.05, (Number(event.duration) || 0) * secondsPerBeat);
+        if (!event.isPause && event.noteType !== "pause") {
+          const source = event.noteType === "chord" && Array.isArray(event.midis) && event.midis.length
+            ? event.midis
+            : [event.midi != null ? event.midi : (event.midis && event.midis[0] != null ? event.midis[0] : 60)];
+          const dynamic = getEventDynamic(event);
+          source.forEach(function (midiValue) {
+            const midi = transposeMidi(midiValue, octave);
+            if (isElectric) createElectricKeysVoice(ctx, destination, midi, duration, dynamic, startAt + cursor, nodes);
+            else createWarmPadVoice(ctx, destination, midi, duration, dynamic, startAt + cursor, nodes);
+          });
+        }
+        cursor += duration;
+      });
+
+      return { duration: cursor, nodes: nodes };
+    }
+
+    function createDrumHit(ctx, destination, instrument, t0, event, dynamic, nodes) {
+      if (instrument === "kick") {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(150, t0);
+        osc.frequency.exponentialRampToValueAtTime(48, t0 + 0.045);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.9 * dynamic), t0 + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+        osc.connect(gain);
+        gain.connect(destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.24);
+        nodes.push(osc, gain);
+        return;
+      }
+
+      if (instrument === "snare") {
+        const osc = ctx.createOscillator();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(185, t0);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.45 * dynamic), t0 + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+        osc.connect(gain);
+        gain.connect(destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.11);
+        nodes.push(osc, gain);
+        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, 0.16, 0.28 * dynamic, "bandpass", 1800, 1.2));
+        return;
+      }
+
+      if (instrument === "hat") {
+        const isOpen = /^(open|aberto|opened)$/i.test(String(event.articulation || "").trim());
+        const hatDuration = isOpen ? 0.22 : 0.055;
+        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, hatDuration, 0.22 * dynamic, "highpass", 7500, 0.7));
+        return;
+      }
+
+      if (instrument === "tom") {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(240, t0);
+        osc.frequency.exponentialRampToValueAtTime(110, t0 + 0.09);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.7 * dynamic), t0 + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
+        osc.connect(gain);
+        gain.connect(destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.32);
+        nodes.push(osc, gain);
+        return;
+      }
+
+      if (instrument === "rim") {
+        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, 0.025, 0.3 * dynamic, "bandpass", 1400, 2.0));
+        return;
+      }
+
+      if (instrument === "crash") {
+        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, 0.65, 0.22 * dynamic, "highpass", 6000, 0.7));
+      }
+    }
+
+    function scheduleDrumsTrack(ctx, destination, track, options) {
+      const events = Array.isArray(track.events) ? track.events : [];
+      const secondsPerBeat = options.secondsPerBeat;
+      const startAt = options.startAt;
+      const nodes = [];
+      let cursor = 0;
+
+      events.forEach(function (event) {
+        const duration = Math.max(0.025, (Number(event.duration) || 0) * secondsPerBeat);
+        if (!event.isPause && event.noteType !== "pause" && event.instrument) {
+          createDrumHit(ctx, destination, event.instrument, startAt + cursor, event, getEventDynamic(event), nodes);
+        }
+        cursor += duration;
+      });
+
+      return { duration: cursor, nodes: nodes };
+    }
+
+    function scheduleMultitrackPass(ctx, graph, tracks, options) {
+      const opts = options || {};
+      const list = Array.isArray(tracks) ? tracks : getActiveTracks();
+      const startAt = Number(opts.startAt) || 0;
+      const secondsPerBeat = Number(opts.secondsPerBeat) || (60 / state.bpm);
+      const speech = opts.speech != null ? !!opts.speech : state.mode === "speech";
+      const nodes = [];
+      let duration = 0;
+
+      list.forEach(function (track, index) {
+        if (!track || !Array.isArray(track.events)) return;
+        let bus = null;
+        if (graph && graph.busByTrackId) bus = graph.busByTrackId[track.id] || null;
+        if (!bus && graph && Array.isArray(graph.buses)) bus = graph.buses[index] || null;
+        const destination = bus ? bus.gain : (graph && graph.compressor ? graph.compressor : null);
+        if (!destination) return;
+
+        let result;
+        if (track.engine === "vocal") {
+          result = scheduleVocalTrack(ctx, destination, track, { startAt: startAt, secondsPerBeat: secondsPerBeat, speech: speech });
+        } else if (track.engine === "bass") {
+          result = scheduleBassTrack(ctx, destination, track, { startAt: startAt, secondsPerBeat: secondsPerBeat });
+        } else if (track.engine === "pluck") {
+          result = schedulePluckTrack(ctx, destination, track, { startAt: startAt, secondsPerBeat: secondsPerBeat });
+        } else if (track.engine === "pad") {
+          result = schedulePadTrack(ctx, destination, track, { startAt: startAt, secondsPerBeat: secondsPerBeat });
+        } else if (track.engine === "drums") {
+          result = scheduleDrumsTrack(ctx, destination, track, { startAt: startAt, secondsPerBeat: secondsPerBeat });
+        } else {
+          return;
+        }
+
+        pushNodes(nodes, result.nodes);
+        duration = Math.max(duration, result.duration);
+      });
+
+      return { duration: duration, nodes: nodes };
+    }
+
+    function schedulePass(ctx, destination, sequence, secondsPerBeat, startAt) {
+      const vocalTrack = findPrimaryVocalTrack(getActiveTracks()) || {
+        id: "vocal", engine: "vocal", timbre: uiTimbreToVocalPreset(state.timbre),
+        vol: 1, pan: 0, octave: 0, events: state.notes
+      };
+      return scheduleVocalTrack(ctx, destination, vocalTrack, {
+        startAt: Number(startAt) || 0,
+        secondsPerBeat: Number(secondsPerBeat) || (60 / state.bpm),
+        speech: state.mode === "speech"
+      });
     }
 
     /* ---------------- Reprodução ---------------- */
@@ -1432,22 +3665,32 @@
 
       audio.ctx = null;
       audio.master = null;
+      audio.compressor = null;
+      audio.graph = null;
+      audio.buses = [];
       audio.nodes = [];
       audio.playing = false;
       audio.audioStart = 0;
       audio.passDuration = 0;
 
       $("playhead").style.display = "none";
+      const timelinePlayhead = $("timelinePlayhead");
+      if (timelinePlayhead) timelinePlayhead.style.display = "none";
       $("playBtn").textContent = "Ouvir";
     }
 
-    function scheduleLoopPass(ctx, destination, sequence, secondsPerBeat, startAt) {
-      const pass = schedulePass(ctx, destination, sequence, secondsPerBeat, startAt);
+    function scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, startAt) {
+      if (!audio.playing || audio.ctx !== ctx || !looping) return;
+      const pass = scheduleMultitrackPass(ctx, graph, tracks, {
+        startAt: startAt,
+        secondsPerBeat: secondsPerBeat,
+        speech: state.mode === "speech"
+      });
       for (let i = 0; i < pass.nodes.length; i++) audio.nodes.push(pass.nodes[i]);
       const delay = Math.max(80, (pass.duration - 0.12) * 1000);
       const timer = setTimeout(function () {
         if (audio.playing && audio.ctx === ctx && looping) {
-          scheduleLoopPass(ctx, destination, sequence, secondsPerBeat, startAt + pass.duration);
+          scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, startAt + pass.duration);
         }
       }, delay);
       audio.timers.push(timer);
@@ -1460,7 +3703,7 @@
         showStatus("Web Audio API indisponível neste navegador", 3200);
         return;
       }
-      if (!state.notes.length || totalBeats() <= 0) {
+      if (totalBeats() <= 0) {
         showStatus("Adicione notas antes de ouvir");
         return;
       }
@@ -1469,23 +3712,21 @@
       audio.ctx = ctx;
       if (ctx.state === "suspended") ctx.resume().catch(function () { /* autoplay bloqueado */ });
 
-      const master = ctx.createGain();
-      master.gain.value = 0.9;
-      master.connect(ctx.destination);
+      const tracks = getActiveTracks();
+      const graph = buildMultitrackGraph(ctx, ctx.destination, tracks);
+      audio.master = graph.master;
+      audio.compressor = graph.compressor;
+      audio.graph = graph;
+      audio.buses = graph.buses;
+      pushNodes(audio.nodes, graph.nodes);
 
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -16;
-      compressor.knee.value = 12;
-      compressor.ratio.value = 4;
-      compressor.attack.value = 0.004;
-      compressor.release.value = 0.25;
-      compressor.connect(master);
-      audio.master = master;
-
-      const sequence = getG2PSequence();
       const secondsPerBeat = 60 / state.bpm;
       const startAt = ctx.currentTime + 0.08;
-      const pass = schedulePass(ctx, compressor, sequence, secondsPerBeat, startAt);
+      const pass = scheduleMultitrackPass(ctx, graph, tracks, {
+        startAt: startAt,
+        secondsPerBeat: secondsPerBeat,
+        speech: state.mode === "speech"
+      });
       for (let i = 0; i < pass.nodes.length; i++) audio.nodes.push(pass.nodes[i]);
 
       audio.audioStart = startAt;
@@ -1495,18 +3736,27 @@
 
       if (looping) {
         $("loopBtn").classList.add("loop-active");
-        scheduleLoopPass(ctx, compressor, sequence, secondsPerBeat, startAt + pass.duration);
+        scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, startAt + pass.duration);
       }
 
       const playhead = $("playhead");
       playhead.style.display = "block";
       playhead.style.left = KEY_W + "px";
+      const timelinePlayhead = $("timelinePlayhead");
+      if (timelinePlayhead) {
+        timelinePlayhead.style.display = "block";
+        timelinePlayhead.style.left = TIMELINE_LABEL_W + "px";
+      }
 
       function animate() {
         if (!audio.playing || audio.ctx !== ctx) return;
         const elapsed = Math.max(0, ctx.currentTime - audio.audioStart);
         const position = looping && audio.passDuration > 0 ? elapsed % audio.passDuration : elapsed;
-        playhead.style.left = (KEY_W + (position / secondsPerBeat) * SCALE) + "px";
+        const beatPosition = position / secondsPerBeat;
+        playhead.style.left = (KEY_W + beatPosition * SCALE) + "px";
+        if (timelinePlayhead) {
+          timelinePlayhead.style.left = (TIMELINE_LABEL_W + beatPosition * TIMELINE_SCALE) + "px";
+        }
         if (!looping && elapsed >= audio.passDuration) {
           stopLive();
           return;
@@ -1538,36 +3788,39 @@
       const master = ctx.createGain();
       master.gain.value = 0.9;
       master.connect(ctx.destination);
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -16;
-      compressor.knee.value = 12;
-      compressor.ratio.value = 4;
-      compressor.attack.value = 0.004;
-      compressor.release.value = 0.25;
+      const compressor = createMasterCompressor(ctx);
       compressor.connect(master);
       audio.master = master;
+      audio.compressor = compressor;
 
+      const vocalTrack = findPrimaryVocalTrack(getActiveTracks());
+      const octave = vocalTrack ? clamp(Math.round(Number(vocalTrack.octave) || 0), -2, 2) : 0;
       const phoneme = getG2PSequence()[selectedNoteIndex];
       const secondsPerBeat = 60 / state.bpm;
       const duration = Math.max(0.05, note.duration * secondsPerBeat);
       const isMelisma = note.syllable === "-" || note.syllable === "~";
+      const midi = transposeMidi(note.midi, octave);
       const block = {
         start: 0,
         duration: duration,
-        midi: note.midi,
+        midi: midi,
         nucleus: phoneme.nucleus || "a",
         onset: isMelisma ? "" : (phoneme.onset || ""),
         coda: isMelisma ? "" : (phoneme.coda || ""),
-        segments: [{ start: 0, duration: duration, midi: note.midi, nucleus: phoneme.nucleus || "a" }]
+        dynamics: getEventDynamic(note),
+        speech: state.mode === "speech",
+        segments: [{ start: 0, duration: duration, midi: midi, nucleus: phoneme.nucleus || "a" }]
       };
 
-      const profile = VOICE_PROFILES[state.timbre] || VOICE_PROFILES["Tenor Synth"];
-      const nodes = createVoiceBlock(ctx, compressor, block, 0.05, profile);
+      const profile = getVoiceProfile(vocalTrack ? vocalTrack.timbre : state.timbre);
+      const nodes = createVoiceBlock(ctx, compressor, block, 0.05, profile, { speech: state.mode === "speech" });
       for (let i = 0; i < nodes.length; i++) audio.nodes.push(nodes[i]);
 
       audio.playing = false;
       $("playBtn").textContent = "Ouvir";
       $("playhead").style.display = "none";
+      const timelinePlayhead = $("timelinePlayhead");
+      if (timelinePlayhead) timelinePlayhead.style.display = "none";
 
       const timer = setTimeout(stopLive, (duration + 0.35) * 1000);
       audio.timers.push(timer);
@@ -1580,28 +3833,34 @@
     }
 
     function encodeWav(samples, gain, sampleRate) {
-      const frames = samples.length;
-      const buffer = new ArrayBuffer(44 + frames * 2);
+      const channels = Array.isArray(samples) && samples[0] && typeof samples[0] === "object"
+        ? samples : [samples];
+      const numberOfChannels = Math.max(1, channels.length);
+      const frames = channels[0] ? channels[0].length : 0;
+      const dataSize = frames * numberOfChannels * 2;
+      const buffer = new ArrayBuffer(44 + dataSize);
       const view = new DataView(buffer);
       writeAscii(view, 0, "RIFF");
-      view.setUint32(4, 36 + frames * 2, true);
+      view.setUint32(4, 36 + dataSize, true);
       writeAscii(view, 8, "WAVE");
       writeAscii(view, 12, "fmt ");
       view.setUint32(16, 16, true);
       view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
+      view.setUint16(22, numberOfChannels, true);
       view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
+      view.setUint32(28, sampleRate * numberOfChannels * 2, true);
+      view.setUint16(32, numberOfChannels * 2, true);
       view.setUint16(34, 16, true);
       writeAscii(view, 36, "data");
-      view.setUint32(40, frames * 2, true);
+      view.setUint32(40, dataSize, true);
       let offset = 44;
       for (let i = 0; i < frames; i++) {
-        let sample = samples[i] * gain;
-        sample = Math.max(-1, Math.min(1, sample));
-        view.setInt16(offset, sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7FFF), true);
-        offset += 2;
+        for (let c = 0; c < numberOfChannels; c++) {
+          let sample = (channels[c][i] || 0) * gain;
+          sample = Math.max(-1, Math.min(1, sample));
+          view.setInt16(offset, sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7FFF), true);
+          offset += 2;
+        }
       }
       return new Uint8Array(buffer);
     }
@@ -1627,55 +3886,139 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
     }
 
-    async function exportWav() {
-      stopLive();
-      if (!state.notes.length || totalBeats() <= 0) {
-        showStatus("Nada para exportar");
-        return;
-      }
-      const OfflineCtor = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      if (!OfflineCtor) {
-        showStatus("OfflineAudioContext indisponível neste navegador", 3200);
-        return;
-      }
-      const button = $("wavBtn");
-      button.disabled = true;
-      showStatus("Renderizando WAV 48 kHz...", 6000);
-      try {
-        const sampleRate = 48000;
-        const secondsPerBeat = 60 / state.bpm;
-        const totalSeconds = totalBeats() * secondsPerBeat + 0.5;
-        const ctx = new OfflineCtor(1, Math.ceil(totalSeconds * sampleRate), sampleRate);
+    function waitMs(ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
 
-        const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -16;
-        compressor.knee.value = 12;
-        compressor.ratio.value = 4;
-        compressor.attack.value = 0.004;
-        compressor.release.value = 0.25;
+    function setExportBusy(busy) {
+      ["wavBtn", "stemsBtn", "midBtn"].forEach(function (id) {
+        const button = $(id);
+        if (button) button.disabled = !!busy;
+      });
+    }
 
-        const master = ctx.createGain();
-        master.gain.value = 0.9;
-        compressor.connect(master);
-        master.connect(ctx.destination);
+    const SAMPLE_RATE = 48000;
+    const MASTER_SAFE_PEAK = 0.99;
+    const MIDI_PROGRAMS = {
+      SubBass: 33,
+      CelloBass: 42,
+      AcousticPluck: 24,
+      Harp: 46,
+      WarmPad: 89,
+      ElectricKeys: 4
+    };
+    const MIDI_DRUM_NOTES = {
+      kick: 36,
+      snare: 38,
+      tom: 45,
+      rim: 37,
+      crash: 49,
+      hat: 42
+    };
+    const MIDI_VOCAL_PROGRAM = 52;
+    const MIDI_VELOCITY_SCALE = 96 / 0.85;
 
-        schedulePass(ctx, compressor, getG2PSequence(), secondsPerBeat, 0.05);
-        const buffer = await ctx.startRendering();
-        const samples = buffer.getChannelData(0);
+    function getOfflineAudioCtor() {
+      return window.OfflineAudioContext || window.webkitOfflineAudioContext || null;
+    }
 
-        let peak = 0;
+    function computeChannelPeak(channels) {
+      let peak = 0;
+      for (let c = 0; c < channels.length; c++) {
+        const samples = channels[c];
         for (let i = 0; i < samples.length; i++) {
           const value = Math.abs(samples[i]);
           if (value > peak) peak = value;
         }
-        const gain = peak > 0.0001 ? Math.min(0.89 / peak, 8) : 1;
-        const wav = encodeWav(samples, gain, sampleRate);
+      }
+      return peak;
+    }
+
+    function resolveWavGain(peak) {
+      if (!(peak > MASTER_SAFE_PEAK)) return 1;
+      return MASTER_SAFE_PEAK / peak;
+    }
+
+    async function renderOfflineWav(tracksForGraph, tracksToSchedule) {
+      const OfflineCtor = getOfflineAudioCtor();
+      if (!OfflineCtor) throw new Error("OFFLINE_UNAVAILABLE");
+      const secondsPerBeat = 60 / state.bpm;
+      const totalSeconds = totalBeats() * secondsPerBeat + 0.5;
+      const totalSamples = Math.max(1, Math.ceil(totalSeconds * SAMPLE_RATE));
+      const ctx = new OfflineCtor(2, totalSamples, SAMPLE_RATE);
+      const graph = buildMultitrackGraph(ctx, ctx.destination, tracksForGraph);
+      scheduleMultitrackPass(ctx, graph, tracksToSchedule, {
+        startAt: 0.05,
+        secondsPerBeat: secondsPerBeat,
+        speech: state.mode === "speech"
+      });
+      const buffer = await ctx.startRendering();
+      const channels = [buffer.getChannelData(0)];
+      if (buffer.numberOfChannels > 1) channels.push(buffer.getChannelData(1));
+      return channels;
+    }
+
+    async function exportWav() {
+      stopLive();
+      if (totalBeats() <= 0) {
+        showStatus("Nada para exportar");
+        return;
+      }
+      if (!getOfflineAudioCtor()) {
+        showStatus("OfflineAudioContext indisponível neste navegador", 3200);
+        return;
+      }
+      setExportBusy(true);
+      showStatus("Renderizando Mix Master 48 kHz estéreo...", 6000);
+      try {
+        const tracks = getActiveTracks();
+        const channels = await renderOfflineWav(tracks, tracks);
+        const peak = computeChannelPeak(channels);
+        const gain = resolveWavGain(peak);
+        const wav = encodeWav(channels, gain, SAMPLE_RATE);
         downloadBlob(wav, "audio/wav", safeFileName(state.title) + ".wav");
-        showStatus("WAV exportado: 48 kHz / 16-bit PCM", 3200);
+        showStatus("Mix Master exportado: 48 kHz / 16-bit PCM estéreo" + (peak > MASTER_SAFE_PEAK ? " (normalizado)" : ""), 3200);
       } catch (err) {
-        showStatus("Falha ao renderizar WAV", 3200);
+        showStatus("Falha ao renderizar Mix Master WAV", 3200);
       } finally {
-        button.disabled = false;
+        setExportBusy(false);
+      }
+    }
+
+    async function exportStems() {
+      stopLive();
+      if (totalBeats() <= 0) {
+        showStatus("Nada para exportar");
+        return;
+      }
+      if (!getOfflineAudioCtor()) {
+        showStatus("OfflineAudioContext indisponível neste navegador", 3200);
+        return;
+      }
+      setExportBusy(true);
+      try {
+        const allTracks = getActiveTracks();
+        const activeTracks = allTracks.filter(function (track) { return isTrackAudible(track, allTracks); });
+        if (!activeTracks.length) {
+          showStatus("Nenhuma pista ativa para exportar", 3200);
+          return;
+        }
+        const baseName = safeFileName(state.title);
+        for (let i = 0; i < activeTracks.length; i++) {
+          const track = activeTracks[i];
+          showStatus("Renderizando stem " + (i + 1) + "/" + activeTracks.length + ": " + track.id, 6000);
+          const channels = await renderOfflineWav(allTracks, [track]);
+          const peak = computeChannelPeak(channels);
+          const gain = resolveWavGain(peak);
+          const wav = encodeWav(channels, gain, SAMPLE_RATE);
+          downloadBlob(wav, "audio/wav", baseName + "_" + safeFileName(track.id) + ".wav");
+          if (i + 1 < activeTracks.length) await waitMs(140);
+        }
+        showStatus("Stems exportados: " + activeTracks.length + " arquivo(s) WAV 48 kHz estéreo", 3600);
+      } catch (err) {
+        showStatus("Falha ao renderizar stems WAV", 3200);
+      } finally {
+        setExportBusy(false);
       }
     }
 
@@ -1690,59 +4033,177 @@
       return bytes;
     }
 
+    function stripAsciiAccents(text) {
+      return String(text == null ? "" : text)
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+    }
+
+    function dynamicToMidiVelocity(event) {
+      const value = getEventDynamic(event);
+      return clamp(Math.round(value * MIDI_VELOCITY_SCALE), 1, 127);
+    }
+
+    function getMidiChannelForEngine(engine, instrumentChannelCursor) {
+      if (engine === "vocal") return 0;
+      if (engine === "drums") return 9;
+      return instrumentChannelCursor;
+    }
+
+    function getMidiProgramForTrack(track) {
+      if (!track) return null;
+      if (track.engine === "vocal") return MIDI_VOCAL_PROGRAM;
+      if (track.engine === "drums") return null;
+      const program = MIDI_PROGRAMS[track.timbre];
+      return program == null ? 0 : program;
+    }
+
+    function buildMidiTrackEvents(track, channel, accentNormalize, ppq) {
+      const events = [];
+      const encoder = new TextEncoder();
+      const program = getMidiProgramForTrack(track);
+      if (program !== null) {
+        events.push({ tick: 0, order: 0, data: [0xC0 | channel, clamp(program, 0, 127)] });
+      }
+      const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
+      const source = Array.isArray(track.events) ? track.events : [];
+      let tick = 0;
+
+      source.forEach(function (event) {
+        const durationTicks = Math.max(1, Math.round((Number(event.duration) || 0) * ppq));
+        const isPause = event.isPause === true || event.noteType === "pause" || event.syllable === "_";
+        if (!isPause) {
+          const velocity = dynamicToMidiVelocity(event);
+          if (track.engine === "vocal") {
+            const rawLyric = event.syllable === "~" ? "-" : String(event.syllable || "-");
+            const lyric = accentNormalize ? stripAsciiAccents(rawLyric) : rawLyric;
+            const bytes = encoder.encode(lyric);
+            events.push({
+              tick: tick,
+              order: 1,
+              data: [0xFF, 0x05].concat(vlq(bytes.length), Array.from(bytes))
+            });
+            const midi = transposeMidi(event.midi, octave);
+            events.push({ tick: tick, order: 3, data: [0x90 | channel, midi, velocity] });
+            events.push({ tick: tick + durationTicks, order: 0, data: [0x80 | channel, midi, 0] });
+          } else if (track.engine === "drums") {
+            const instrument = event.instrument || event.drum;
+            let note = MIDI_DRUM_NOTES[instrument];
+            if (instrument === "hat") {
+              const open = /^(open|aberto|opened)$/i.test(String(event.articulation || "").trim());
+              note = open ? 46 : 42;
+            }
+            if (note == null) note = MIDI_DRUM_NOTES.kick;
+            events.push({ tick: tick, order: 3, data: [0x90 | channel, note, velocity] });
+            events.push({ tick: tick + durationTicks, order: 0, data: [0x80 | channel, note, 0] });
+          } else {
+            let midis;
+            if (event.noteType === "chord" && Array.isArray(event.midis) && event.midis.length) {
+              midis = event.midis.slice();
+            } else {
+              const value = event.midi != null ? event.midi
+                : Array.isArray(event.midis) && event.midis.length ? event.midis[0] : 60;
+              midis = [value];
+            }
+            midis.forEach(function (value) {
+              const midi = transposeMidi(value, octave);
+              events.push({ tick: tick, order: 3, data: [0x90 | channel, midi, velocity] });
+              events.push({ tick: tick + durationTicks, order: 0, data: [0x80 | channel, midi, 0] });
+            });
+          }
+        }
+        tick += durationTicks;
+      });
+
+      return events;
+    }
+
+    function encodeMidiTrackChunk(events) {
+      const sorted = events.slice().sort(function (a, b) {
+        return a.tick - b.tick || a.order - b.order;
+      });
+      const bytes = [];
+      let previousTick = 0;
+      sorted.forEach(function (event) {
+        const delta = Math.max(0, event.tick - previousTick);
+        previousTick = event.tick;
+        const deltaBytes = vlq(delta);
+        for (let i = 0; i < deltaBytes.length; i++) bytes.push(deltaBytes[i]);
+        for (let i = 0; i < event.data.length; i++) bytes.push(event.data[i]);
+      });
+      const endDelta = vlq(0);
+      for (let i = 0; i < endDelta.length; i++) bytes.push(endDelta[i]);
+      bytes.push(0xFF, 0x2F, 0x00);
+      return bytes;
+    }
+
+    function buildSmfType1(trackChunks, ppq) {
+      const trackCount = trackChunks.length;
+      const header = [
+        0x4D, 0x54, 0x68, 0x64,
+        0x00, 0x00, 0x00, 0x06,
+        0x00, 0x01,
+        (trackCount >> 8) & 0xFF, trackCount & 0xFF,
+        (ppq >> 8) & 0xFF, ppq & 0xFF
+      ];
+      const parts = [header];
+      trackChunks.forEach(function (chunk) {
+        const chunkHeader = [
+          0x4D, 0x54, 0x72, 0x6B,
+          (chunk.length >> 24) & 0xFF, (chunk.length >> 16) & 0xFF,
+          (chunk.length >> 8) & 0xFF, chunk.length & 0xFF
+        ];
+        parts.push(chunkHeader);
+        parts.push(chunk);
+      });
+      let totalLength = 0;
+      parts.forEach(function (part) { totalLength += part.length; });
+      const bytes = new Uint8Array(totalLength);
+      let offset = 0;
+      parts.forEach(function (part) {
+        bytes.set(part, offset);
+        offset += part.length;
+      });
+      return bytes;
+    }
+
     function exportMidi() {
-      if (!state.notes.length) {
+      const tracks = getActiveTracks();
+      if (!tracks.length) {
         showStatus("Nada para exportar");
         return;
       }
       const ppq = 480;
-      const events = [];
-      function addEvent(tick, order, data) { events.push({ tick: tick, order: order, data: data }); }
+      const accentNormalize = !!($("midAccentNormalize") && $("midAccentNormalize").checked);
 
+      const metaTrack = [];
       const tempo = Math.round(60000000 / state.bpm);
-      addEvent(0, 0, [0xFF, 0x51, 0x03, (tempo >> 16) & 0xFF, (tempo >> 8) & 0xFF, tempo & 0xFF]);
-
+      metaTrack.push({
+        tick: 0,
+        order: 0,
+        data: [0xFF, 0x51, 0x03, (tempo >> 16) & 0xFF, (tempo >> 8) & 0xFF, tempo & 0xFF]
+      });
       const signature = state.timeSignature.split("/").map(Number);
-      addEvent(0, 0, [0xFF, 0x58, 0x04, signature[0], Math.round(Math.log2(signature[1])), 24, 8]);
-      addEvent(0, 1, [0xC0, 52]);
+      metaTrack.push({
+        tick: 0,
+        order: 1,
+        data: [0xFF, 0x58, 0x04, signature[0], Math.round(Math.log2(signature[1])), 24, 8]
+      });
 
-      let tick = 0;
-      const encoder = new TextEncoder();
-      state.notes.forEach(function (note) {
-        const ticks = Math.max(1, Math.round(note.duration * ppq));
-        if (note.syllable !== "_") {
-          const lyric = note.syllable === "~" ? "-" : note.syllable;
-          const bytes = encoder.encode(lyric);
-          addEvent(tick, 0, [0xFF, 0x05].concat(vlq(bytes.length), Array.from(bytes)));
-          addEvent(tick, 3, [0x90, clamp(note.midi, MIN_MIDI, MAX_MIDI), 96]);
-          addEvent(tick + ticks, 2, [0x80, clamp(note.midi, MIN_MIDI, MAX_MIDI), 0]);
+      const chunks = [encodeMidiTrackChunk(metaTrack)];
+      let nextInstrumentChannel = 1;
+      tracks.forEach(function (track) {
+        const channel = getMidiChannelForEngine(track.engine, nextInstrumentChannel);
+        if (track.engine !== "vocal" && track.engine !== "drums") {
+          nextInstrumentChannel = nextInstrumentChannel >= 8 ? 1 : nextInstrumentChannel + 1;
         }
-        tick += ticks;
-      });
-      addEvent(tick, 0, [0xFF, 0x2F, 0x00]);
-
-      events.sort(function (a, b) { return a.tick - b.tick || a.order - b.order; });
-
-      const track = [];
-      let previous = 0;
-      events.forEach(function (event) {
-        const delta = event.tick - previous;
-        previous = event.tick;
-        const deltaBytes = vlq(delta);
-        for (let i = 0; i < deltaBytes.length; i++) track.push(deltaBytes[i]);
-        for (let i = 0; i < event.data.length; i++) track.push(event.data[i]);
+        const events = buildMidiTrackEvents(track, channel, accentNormalize, ppq);
+        chunks.push(encodeMidiTrackChunk(events));
       });
 
-      const header = [0x4D, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, (ppq >> 8) & 0xFF, ppq & 0xFF];
-      const trackHeader = [0x4D, 0x54, 0x72, 0x6B,
-        (track.length >> 24) & 0xFF, (track.length >> 16) & 0xFF, (track.length >> 8) & 0xFF, track.length & 0xFF];
-      const bytes = new Uint8Array(header.length + trackHeader.length + track.length);
-      bytes.set(header, 0);
-      bytes.set(trackHeader, header.length);
-      bytes.set(track, header.length + trackHeader.length);
-
+      const bytes = buildSmfType1(chunks, ppq);
       downloadBlob(bytes, "audio/midi", safeFileName(state.title) + ".mid");
-      showStatus("MIDI exportado: SMF Tipo 0, 480 PPQ", 3200);
+      showStatus("MIDI exportado: SMF Tipo 1, 480 PPQ · " + chunks.length + " trilha(s)", 3200);
     }
 
     /* ---------------- Interface ---------------- */
@@ -1778,7 +4239,7 @@
       });
 
       $("bpmInput").addEventListener("change", function (event) {
-        state.bpm = clamp(Math.round(Number(event.target.value) || 96), 50, 220);
+        state.bpm = clamp(Math.round(Number(event.target.value) || 96), MIN_BPM, MAX_BPM);
         event.target.value = String(state.bpm);
         saveState();
         renderMetrics();
@@ -1787,6 +4248,8 @@
 
       $("timbreSelect").addEventListener("change", function (event) {
         state.timbre = event.target.value === "Soprano Synth" ? "Soprano Synth" : "Tenor Synth";
+        const vocalTrack = findPrimaryVocalTrack(state.tracks);
+        if (vocalTrack) vocalTrack.timbre = uiTimbreToVocalPreset(state.timbre);
         saveState();
         writeDsl();
       });
@@ -1797,11 +4260,18 @@
         syncControls();
         renderPiano();
         writeDsl();
+        setDslStatusText("Preset PT-BR restaurado");
         showStatus("Presets restaurados: PT-BR, EN-US e 7/8", 3200);
       });
 
       $("addNoteBtn").addEventListener("click", function () {
-        state.notes.push({ syllable: "-", midi: 60, duration: 1, vowelOverride: "auto" });
+        let vocalTrack = findPrimaryVocalTrack(state.tracks);
+        if (!vocalTrack) {
+          vocalTrack = createVocalTrack("vocal", uiTimbreToVocalPreset(state.timbre), [], -1);
+          state.tracks.unshift(vocalTrack);
+        }
+        state.notes = vocalTrack.events;
+        state.notes.push(createNoteEvent("-", 60, 1, "auto", -1));
         saveState();
         renderPiano();
         writeDsl();
@@ -1818,8 +4288,8 @@
         showStatus("DSL extraída do grid");
       });
       $("promptBtn").addEventListener("click", async function () {
-        const copied = await copyText(AI_PROMPT);
-        showStatus(copied ? "Prompt copiado para o clipboard" : "Não foi possível copiar o prompt", 3000);
+        const copied = await copyText(buildLlmPrompt());
+        showStatus(copied ? "Prompt para LLM copiado para o clipboard" : "Não foi possível copiar o prompt", 3000);
       });
 
       $("dslInput").addEventListener("keydown", function (event) {
@@ -1838,6 +4308,7 @@
       });
 
       $("wavBtn").addEventListener("click", exportWav);
+      $("stemsBtn").addEventListener("click", exportStems);
       $("midBtn").addEventListener("click", exportMidi);
 
       $("closeModalBtn").addEventListener("click", closeNoteModal);
@@ -1854,8 +4325,17 @@
       $("duplicateBtn").addEventListener("click", duplicateSelected);
       $("deleteBtn").addEventListener("click", deleteSelected);
 
+      $("surgicalSaveBtn").addEventListener("click", saveSurgicalModal);
+      $("surgicalCancelBtn").addEventListener("click", closeSurgicalModal);
+      $("surgicalModal").addEventListener("click", function (event) {
+        if (event.target === event.currentTarget) closeSurgicalModal();
+      });
+
       window.addEventListener("keydown", function (event) {
-        if (event.key === "Escape") closeNoteModal();
+        if (event.key === "Escape") {
+          closeNoteModal();
+          closeSurgicalModal();
+        }
       });
 
       const viewport = $("pianoViewport");
