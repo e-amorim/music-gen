@@ -588,6 +588,7 @@
       nodes: [], timers: [], raf: 0, audioStart: 0, passDuration: 0, playing: false
     };
     const noiseCache = new WeakMap();
+    const paramLastTime = new WeakMap();
 
     function $(id) { return document.getElementById(id); }
 
@@ -1017,6 +1018,13 @@
       el.classList.add("show");
       clearTimeout(statusTimer);
       statusTimer = setTimeout(function () { el.classList.remove("show"); }, ms || 2600);
+    }
+
+    function describeError(err) {
+      if (!err) return "erro desconhecido";
+      if (typeof err === "string") return err;
+      const name = err.name ? err.name + ": " : "";
+      return name + (err.message || String(err));
     }
 
     /* ---------------- DSL compacta ---------------- */
@@ -2787,8 +2795,53 @@
 
     /* ---------------- Motor acústico ---------------- */
 
+    function finiteOr(value, fallback) {
+      const number = Number(value);
+      return Number.isFinite(number) ? number : fallback;
+    }
+
+    function safeAudioTime(ctx, value, floor) {
+      const now = ctx && Number.isFinite(Number(ctx.currentTime)) ? Math.max(0, Number(ctx.currentTime)) : 0;
+      const minimum = Math.max(now, finiteOr(floor, 0), 0);
+      return Math.max(minimum, finiteOr(value, minimum));
+    }
+
+    function paramTime(param, value) {
+      const last = paramLastTime.get(param);
+      let time = finiteOr(value, 0);
+      if (time < 0) time = 0;
+      if (last != null && time < last) time = last + 0.001;
+      paramLastTime.set(param, time);
+      return time;
+    }
+
+    function paramSet(param, value, time) {
+      param.setValueAtTime(finiteOr(value, 0), paramTime(param, time));
+    }
+
+    function paramLinear(param, value, time) {
+      param.linearRampToValueAtTime(finiteOr(value, 0), paramTime(param, time));
+    }
+
+    function paramExp(param, value, time) {
+      const safeValue = Math.max(0.0001, finiteOr(value, 0.0001));
+      param.exponentialRampToValueAtTime(safeValue, paramTime(param, time));
+    }
+
+    function safeSourceStart(source, time) {
+      const start = Math.max(0, finiteOr(time, 0));
+      source.start(start);
+      return start;
+    }
+
+    function safeSourceStop(source, time, startTime) {
+      const stop = Math.max(finiteOr(startTime, 0) + 0.001, finiteOr(time, 0));
+      source.stop(stop);
+      return stop;
+    }
+
     function getNoiseBuffer(ctx, seconds) {
-      const duration = Math.max(0.25, seconds);
+      const duration = Math.max(0.25, finiteOr(seconds, 0.25));
       let entry = noiseCache.get(ctx);
       if (!entry || entry.duration < duration) {
         const length = Math.ceil(ctx.sampleRate * duration);
@@ -2812,24 +2865,34 @@
       return entry.buffer;
     }
 
-    function addNoiseBurst(ctx, destination, start, duration, peak, filterType, frequency, q) {
+    function addNoiseBurst(ctx, destination, start, duration, peak, filterType, frequency, q, minStart) {
+      const safeStart = safeAudioTime(ctx, start, minStart);
+      const safeDuration = Math.max(0.005, finiteOr(duration, 0.005));
+      const safePeak = Math.max(0.0002, finiteOr(peak, 0.0002));
+      const safeFrequency = Math.max(20, finiteOr(frequency, 1000));
+      const safeQ = Math.max(0.01, finiteOr(q, 1));
+      const attack = Math.max(0.001, Math.min(0.015, safeDuration * 0.4));
+      const peakTime = safeStart + attack;
+      const endTime = Math.max(peakTime + 0.001, safeStart + safeDuration);
+      const stopTime = Math.max(safeStart + 0.002, endTime + 0.01);
+
       const source = ctx.createBufferSource();
-      source.buffer = getNoiseBuffer(ctx, duration + 0.03);
+      source.buffer = getNoiseBuffer(ctx, safeDuration + 0.03);
       const filter = ctx.createBiquadFilter();
       filter.type = filterType;
-      filter.frequency.value = frequency;
-      filter.Q.value = q;
-      filter.frequency.setValueAtTime(frequency, start);
-      filter.Q.setValueAtTime(q, start);
+      filter.frequency.value = safeFrequency;
+      filter.Q.value = safeQ;
+      paramSet(filter.frequency, safeFrequency, safeStart);
+      paramSet(filter.Q, safeQ, safeStart);
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), start + Math.min(0.015, duration * 0.4));
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      paramSet(gain.gain, 0.0001, safeStart);
+      paramExp(gain.gain, safePeak, peakTime);
+      paramExp(gain.gain, 0.0001, endTime);
       source.connect(filter);
       filter.connect(gain);
       gain.connect(destination);
-      source.start(start);
-      source.stop(start + duration + 0.01);
+      safeSourceStart(source, safeStart);
+      safeSourceStop(source, stopTime, safeStart);
       return [source, filter, gain];
     }
 
@@ -2874,28 +2937,47 @@
       const nodes = [];
       const voiceProfile = getVoiceProfile(profile);
       const speechMode = block.speech === true || !!(voiceOptions && voiceOptions.speech);
-      const dynamicGain = clamp(Number(block.dynamics != null ? block.dynamics : DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
-      const t0 = passStart + block.start;
-      const total = Math.max(0.05, block.duration);
+      const dynamicGain = clamp(finiteOr(block && block.dynamics, DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
+      const minBlockTime = safeAudioTime(ctx, passStart, 0);
+      const blockOffset = Math.max(0, finiteOr(block && block.start, 0));
+      const t0 = safeAudioTime(ctx, minBlockTime + blockOffset, minBlockTime);
+      const total = Math.max(0.05, finiteOr(block && block.duration, 0.05));
       const end = t0 + total;
-      const releaseExtension = Math.max(0, block.releaseExtension || 0);
+      const releaseExtension = Math.max(0, finiteOr(block && block.releaseExtension, 0));
       const releaseEnd = end + releaseExtension;
+      const voiceStop = Math.max(t0 + 0.05, releaseEnd + 0.02);
 
-      const firstSegment = block.segments[0];
-      const isVoicelessPlosive = /^[ptk]/.test(String(block.onset || "").toLowerCase());
+      const segments = Array.isArray(block && block.segments) && block.segments.length
+        ? block.segments
+        : [{ start: blockOffset, duration: total, midi: finiteOr(block && block.midi, 60), nucleus: (block && block.nucleus) || "a" }];
+      const firstSegment = segments[0];
+      const firstSegmentDuration = Math.max(0.01, finiteOr(firstSegment.duration, total));
+      const firstMidi = finiteOr(firstSegment.midi, finiteOr(block && block.midi, 60));
+
+      function segmentTime(segment, index) {
+        if (index === 0) return t0;
+        const relativeStart = Math.max(0, finiteOr(segment.start, blockOffset) - blockOffset);
+        return safeAudioTime(ctx, t0 + relativeStart, t0);
+      }
+
+      const onset = block && block.onset ? String(block.onset) : "";
+      const isVoicelessPlosive = /^[ptk]/.test(onset.toLowerCase());
       const closureLimit = speechMode ? Math.min(0.020, total * 0.18) : 0.025;
-      const plosiveClosure = /[ptkbdg]/.test(block.onset || "")
-        ? Math.min(closureLimit, Math.max(0, firstSegment.duration * 0.25))
+      const plosiveClosure = /[ptkbdg]/.test(onset)
+        ? Math.min(closureLimit, Math.max(0, firstSegmentDuration * 0.25))
         : 0;
-      const voiceOnset = t0 + plosiveClosure;
+      const voiceOnset = Math.max(t0, Math.min(end, t0 + plosiveClosure));
       const attackT0 = voiceOnset;
+      const attackEnd = Math.max(voiceOnset + 0.001, Math.min(end, voiceOnset + 0.015));
+      const sustainTime = Math.max(attackEnd, end - 0.015);
+      const releaseTime = Math.max(sustainTime + 0.001, releaseEnd);
 
       const blockGain = ctx.createGain();
-      blockGain.gain.setValueAtTime(0.0001, t0);
-      blockGain.gain.setValueAtTime(0.0001, voiceOnset);
-      blockGain.gain.linearRampToValueAtTime(1, voiceOnset + 0.015);
-      blockGain.gain.setValueAtTime(1, Math.max(voiceOnset + 0.015, end - 0.015));
-      blockGain.gain.linearRampToValueAtTime(0.0001, releaseEnd);
+      paramSet(blockGain.gain, 0.0001, t0);
+      paramSet(blockGain.gain, 0.0001, voiceOnset);
+      paramLinear(blockGain.gain, 1, attackEnd);
+      paramSet(blockGain.gain, 1, sustainTime);
+      paramLinear(blockGain.gain, 0.0001, releaseTime);
 
       const out = ctx.createGain();
       out.gain.value = OUTPUT_GAIN * dynamicGain;
@@ -2912,17 +2994,17 @@
       glottalLP.connect(glottalBus);
       nodes.push(glottalBus, glottalLP);
 
-      const firstFreq = midiToFrequency(firstSegment.midi);
-      const scoopFreq = speechMode ? firstFreq : firstFreq * Math.pow(2, -35 / 1200);
+      const firstFreq = Math.max(1, finiteOr(midiToFrequency(firstMidi), 440));
+      const scoopFreq = speechMode ? firstFreq : Math.max(1, firstFreq * Math.pow(2, -35 / 1200));
       const saws = [];
       const detunes = voiceProfile.solo ? [0] : [-7, 7];
 
-      function scheduleBaseFrequency(param, osc) {
+      function scheduleBaseFrequency(param) {
         if (speechMode) {
-          param.setValueAtTime(firstFreq, t0);
+          paramSet(param, firstFreq, t0);
         } else {
-          param.setValueAtTime(scoopFreq, t0);
-          param.exponentialRampToValueAtTime(firstFreq, t0 + 0.045);
+          paramSet(param, scoopFreq, t0);
+          paramExp(param, firstFreq, t0 + 0.045);
         }
       }
 
@@ -2930,64 +3012,77 @@
         const osc = ctx.createOscillator();
         osc.type = "sawtooth";
         osc.detune.value = detune;
-        scheduleBaseFrequency(osc.frequency, osc);
+        scheduleBaseFrequency(osc.frequency);
         const gain = ctx.createGain();
         gain.gain.value = 0.16;
         osc.connect(gain);
         gain.connect(glottalLP);
-        osc.start(t0);
-        osc.stop(releaseEnd + 0.02);
+        safeSourceStart(osc, t0);
+        safeSourceStop(osc, voiceStop, t0);
         saws.push(osc);
         nodes.push(osc, gain);
       });
 
       const sub = ctx.createOscillator();
       sub.type = "sine";
-      scheduleBaseFrequency(sub.frequency, sub);
+      scheduleBaseFrequency(sub.frequency);
       const subGain = ctx.createGain();
       subGain.gain.value = 0.08;
       sub.connect(subGain);
       subGain.connect(glottalBus);
-      sub.start(t0);
-      sub.stop(releaseEnd + 0.02);
+      safeSourceStart(sub, t0);
+      safeSourceStop(sub, voiceStop, t0);
       nodes.push(sub, subGain);
 
-      block.segments.forEach(function (segment, index) {
+      let previousFreq = firstFreq;
+      segments.forEach(function (segment, index) {
         if (index === 0) return;
-        const freq = midiToFrequency(segment.midi);
-        const at = passStart + segment.start;
-        saws.forEach(function (osc) { osc.frequency.exponentialRampToValueAtTime(freq, at + 0.035); });
-        sub.frequency.exponentialRampToValueAtTime(freq, at + 0.035);
+        const nextFreq = Math.max(1, finiteOr(midiToFrequency(finiteOr(segment.midi, firstMidi)), previousFreq));
+        const at = segmentTime(segment, index);
+        const rampEnd = at + 0.035;
+        saws.forEach(function (osc) {
+          paramSet(osc.frequency, previousFreq, at);
+          paramExp(osc.frequency, nextFreq, rampEnd);
+        });
+        paramSet(sub.frequency, previousFreq, at);
+        paramExp(sub.frequency, nextFreq, rampEnd);
+        previousFreq = nextFreq;
       });
 
       const vibrato = ctx.createOscillator();
       vibrato.type = "sine";
       vibrato.frequency.value = 5.5;
       const vibratoGain = ctx.createGain();
-      vibratoGain.gain.setValueAtTime(0, t0);
+      paramSet(vibratoGain.gain, 0, t0);
       if (!speechMode && end > t0 + 0.22) {
-        vibratoGain.gain.setValueAtTime(0, t0 + 0.2);
-        vibratoGain.gain.linearRampToValueAtTime(7, Math.min(t0 + 0.45, end - 0.01));
+        const vibratoHold = t0 + 0.2;
+        const vibratoEnd = Math.max(vibratoHold + 0.001, Math.min(t0 + 0.45, end - 0.01));
+        paramSet(vibratoGain.gain, 0, vibratoHold);
+        paramLinear(vibratoGain.gain, 7, vibratoEnd);
       }
       vibrato.connect(vibratoGain);
       saws.forEach(function (osc) { vibratoGain.connect(osc.detune); });
       vibratoGain.connect(sub.detune);
-      vibrato.start(t0);
-      vibrato.stop(releaseEnd + 0.02);
+      safeSourceStart(vibrato, t0);
+      safeSourceStop(vibrato, voiceStop, t0);
       nodes.push(vibrato, vibratoGain);
 
-      const nasal = /[ãẽĩõũ]/.test(block.nucleus || "");
-      const baseFormants = getFormants(block.nucleus, voiceProfile);
+      const nucleus = (block && block.nucleus) || "a";
+      const nasal = /[ãẽĩõũ]/.test(nucleus);
+      const rawBaseFormants = getFormants(nucleus, voiceProfile);
+      const baseFormants = rawBaseFormants.map(function (value) { return Math.max(20, finiteOr(value, 500)); });
       const qValues = [9, 11, 13, 15];
       const formantGains = [2.0, 2.3, 1.8, 1.2];
       if (nasal) formantGains[0] = 0.22;
 
-      const coarticulation = getCoarticulation(block.onset);
-      const coEnd = Math.min(t0 + 0.055, t0 + Math.max(0.02, firstSegment.duration * 0.5));
-      const diphthongTarget = DIPHTHONG_TARGET[block.nucleus] || null;
-      const diphthongFormants = diphthongTarget ? getFormants(diphthongTarget, voiceProfile) : null;
-      const diphthongStart = Math.max(t0 + 0.056, t0 + firstSegment.duration * 0.45);
-      const diphthongEnd = Math.max(diphthongStart + 0.01, t0 + firstSegment.duration);
+      const coarticulation = getCoarticulation(onset);
+      const coEnd = Math.max(t0 + 0.001, Math.min(t0 + 0.055, t0 + Math.max(0.02, firstSegmentDuration * 0.5)));
+      const diphthongTarget = DIPHTHONG_TARGET[nucleus] || null;
+      const diphthongFormants = diphthongTarget
+        ? getFormants(diphthongTarget, voiceProfile).map(function (value) { return Math.max(20, finiteOr(value, 500)); })
+        : null;
+      const diphthongStart = Math.max(t0 + 0.056, t0 + firstSegmentDuration * 0.45);
+      const diphthongEnd = Math.max(diphthongStart + 0.01, t0 + firstSegmentDuration);
 
       const formantFilters = [];
       for (let i = 0; i < 4; i++) {
@@ -2996,16 +3091,17 @@
         filter.Q.value = qValues[i];
         filter.frequency.value = baseFormants[i];
 
-        const offset = i === 0 ? coarticulation.f1 : i === 1 ? coarticulation.f2 : i === 2 ? coarticulation.f3 : null;
+        const offsetSource = i === 0 ? coarticulation.f1 : i === 1 ? coarticulation.f2 : i === 2 ? coarticulation.f3 : null;
+        const offset = offsetSource ? Math.max(20, finiteOr(offsetSource, baseFormants[i])) : null;
         if (offset) {
-          filter.frequency.setValueAtTime(offset, t0);
-          filter.frequency.exponentialRampToValueAtTime(baseFormants[i], coEnd);
+          paramSet(filter.frequency, offset, t0);
+          paramExp(filter.frequency, baseFormants[i], coEnd);
         } else {
-          filter.frequency.setValueAtTime(baseFormants[i], t0);
+          paramSet(filter.frequency, baseFormants[i], t0);
         }
         if (diphthongFormants) {
-          filter.frequency.setValueAtTime(baseFormants[i], diphthongStart);
-          filter.frequency.linearRampToValueAtTime(diphthongFormants[i], diphthongEnd);
+          paramSet(filter.frequency, baseFormants[i], diphthongStart);
+          paramLinear(filter.frequency, diphthongFormants[i], diphthongEnd);
         }
 
         const gain = ctx.createGain();
@@ -3017,13 +3113,19 @@
         nodes.push(filter, gain);
       }
 
-      block.segments.forEach(function (segment, index) {
+      let previousFormants = diphthongFormants ? diphthongFormants.slice() : baseFormants.slice();
+      segments.forEach(function (segment, index) {
         if (index === 0) return;
-        const target = getFormants(segment.nucleus, voiceProfile);
-        const at = passStart + segment.start;
+        const target = getFormants(segment.nucleus, voiceProfile).map(function (value) {
+          return Math.max(20, finiteOr(value, 500));
+        });
+        const at = segmentTime(segment, index);
+        const rampEnd = at + 0.035;
         for (let i = 0; i < 4; i++) {
-          formantFilters[i].frequency.exponentialRampToValueAtTime(target[i], at + 0.035);
+          paramSet(formantFilters[i].frequency, previousFormants[i], at);
+          paramExp(formantFilters[i].frequency, target[i], rampEnd);
         }
+        previousFormants = target;
       });
 
       if (nasal) {
@@ -3031,33 +3133,33 @@
         nasalFilter.type = "bandpass";
         nasalFilter.frequency.value = 280;
         nasalFilter.Q.value = 4.0;
-        nasalFilter.frequency.setValueAtTime(280, t0);
-        nasalFilter.Q.setValueAtTime(4.0, t0);
+        paramSet(nasalFilter.frequency, 280, t0);
+        paramSet(nasalFilter.Q, 4.0, t0);
         const nasalGain = ctx.createGain();
-        nasalGain.gain.setValueAtTime(0, t0);
-        nasalGain.gain.linearRampToValueAtTime(0.75, t0 + 0.02);
+        paramSet(nasalGain.gain, 0, t0);
+        paramLinear(nasalGain.gain, 0.75, t0 + 0.02);
         glottalBus.connect(nasalFilter);
         nasalFilter.connect(nasalGain);
         nasalGain.connect(blockGain);
         nodes.push(nasalFilter, nasalGain);
       }
 
-      if (block.onset) {
-        const noiseDuration = Math.min(0.055, coarticulation.voiced ? 0.045 : 0.055, Math.max(0.02, firstSegment.duration * 0.5));
-        if (/[szʃʒ]/.test(block.onset)) {
-          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, attackT0, noiseDuration, 0.24, "bandpass", 4200, 1.8));
+      if (onset) {
+        const noiseDuration = Math.min(0.055, coarticulation.voiced ? 0.045 : 0.055, Math.max(0.02, firstSegmentDuration * 0.5));
+        if (/[szʃʒ]/.test(onset)) {
+          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, attackT0, noiseDuration, 0.24, "bandpass", 4200, 1.8, minBlockTime));
         } else if (coarticulation.voiced) {
-          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, attackT0, noiseDuration, 0.09, "lowpass", 420, 0.9));
+          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, attackT0, noiseDuration, 0.09, "lowpass", 420, 0.9, minBlockTime));
         } else {
-          const burstStart = isVoicelessPlosive ? Math.max(0, voiceOnset - 0.015) : attackT0;
-          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, burstStart, noiseDuration, 0.14, "bandpass", onsetNoiseFrequency(block.onset), 1.6));
+          const burstStart = isVoicelessPlosive ? Math.max(minBlockTime, voiceOnset - 0.015) : attackT0;
+          nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, burstStart, noiseDuration, 0.14, "bandpass", onsetNoiseFrequency(onset), 1.6, minBlockTime));
         }
       }
 
-      if (block.coda) {
-        const codaDuration = Math.min(0.09, Math.max(0.03, firstSegment.duration * 0.35));
-        const codaStart = t0 + Math.max(0.01, firstSegment.duration - codaDuration);
-        nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, codaStart, codaDuration, 0.12, "bandpass", codaNoiseFrequency(block.coda), 2.2));
+      if (block && block.coda) {
+        const codaDuration = Math.min(0.09, Math.max(0.03, firstSegmentDuration * 0.35));
+        const codaStart = t0 + Math.max(0.01, firstSegmentDuration - codaDuration);
+        nodes.push.apply(nodes, addNoiseBurst(ctx, blockGain, codaStart, codaDuration, 0.12, "bandpass", codaNoiseFrequency(block.coda), 2.2, minBlockTime));
       }
 
       return nodes;
@@ -3173,8 +3275,8 @@
     function scheduleVocalTrack(ctx, destination, track, options) {
       const notes = Array.isArray(track.events) ? track.events : [];
       const sequence = getG2PSequence(notes);
-      const secondsPerBeat = options.secondsPerBeat;
-      const startAt = options.startAt;
+      const secondsPerBeat = Math.max(0.0001, finiteOr(options.secondsPerBeat, 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM)));
+      const startAt = safeAudioTime(ctx, options.startAt, 0);
       const speech = !!options.speech;
       const profile = getVoiceProfile(track.timbre);
       const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
@@ -3230,14 +3332,17 @@
     }
 
     function createBassVoice(ctx, destination, midi, durationSec, dynamic, preset, t0, nodes) {
-      const freq = midiToFrequency(midi);
+      const safeT0 = safeAudioTime(ctx, t0, 0);
+      const midiSafe = clamp(Math.round(finiteOr(midi, 60)), 0, 127);
+      const freq = Math.max(1, finiteOr(midiToFrequency(midiSafe), 440));
       const isCello = /cello/i.test(String(preset || ""));
       const cutoff = isCello ? 1100 : 650;
       const attack = isCello ? 0.060 : 0.008;
       const release = isCello ? 0.16 : 0.09;
-      const duration = Math.max(0.04, durationSec);
-      const end = t0 + duration;
-      const peak = 0.55 * dynamic;
+      const duration = Math.max(0.04, finiteOr(durationSec, 0.04));
+      const end = safeT0 + duration;
+      const dyn = clamp(finiteOr(dynamic, DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
+      const peak = Math.max(0.0002, 0.55 * dyn);
 
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
@@ -3246,23 +3351,25 @@
 
       const saw = ctx.createOscillator();
       saw.type = "sawtooth";
-      saw.frequency.setValueAtTime(freq, t0);
+      paramSet(saw.frequency, freq, safeT0);
       const sawGain = ctx.createGain();
       sawGain.gain.value = 0.18;
 
       const sub = ctx.createOscillator();
       sub.type = "triangle";
-      sub.frequency.setValueAtTime(freq / 2, t0);
+      paramSet(sub.frequency, Math.max(1, freq / 2), safeT0);
       const subGain = ctx.createGain();
       subGain.gain.value = 0.14;
 
       const voiceGain = ctx.createGain();
-      const attackEnd = t0 + Math.min(attack, Math.max(0.015, duration));
+      const attackEnd = safeT0 + Math.min(attack, Math.max(0.015, duration));
       const releaseStart = Math.max(attackEnd, end);
-      voiceGain.gain.setValueAtTime(0.0001, t0);
-      voiceGain.gain.linearRampToValueAtTime(peak, attackEnd);
-      voiceGain.gain.setValueAtTime(peak, releaseStart);
-      voiceGain.gain.linearRampToValueAtTime(0.0001, releaseStart + release);
+      const releaseEnd = Math.max(releaseStart + 0.001, releaseStart + release);
+      const stopAt = Math.max(safeT0 + 0.02, releaseEnd + 0.02);
+      paramSet(voiceGain.gain, 0.0001, safeT0);
+      paramLinear(voiceGain.gain, peak, attackEnd);
+      paramSet(voiceGain.gain, peak, releaseStart);
+      paramLinear(voiceGain.gain, 0.0001, releaseEnd);
 
       saw.connect(sawGain);
       sawGain.connect(filter);
@@ -3271,17 +3378,17 @@
       filter.connect(voiceGain);
       voiceGain.connect(destination);
 
-      saw.start(t0);
-      sub.start(t0);
-      saw.stop(releaseStart + release + 0.02);
-      sub.stop(releaseStart + release + 0.02);
+      safeSourceStart(saw, safeT0);
+      safeSourceStart(sub, safeT0);
+      safeSourceStop(saw, stopAt, safeT0);
+      safeSourceStop(sub, stopAt, safeT0);
       nodes.push(filter, saw, sawGain, sub, subGain, voiceGain);
     }
 
     function scheduleBassTrack(ctx, destination, track, options) {
       const events = Array.isArray(track.events) ? track.events : [];
-      const secondsPerBeat = options.secondsPerBeat;
-      const startAt = options.startAt;
+      const secondsPerBeat = Math.max(0.0001, finiteOr(options.secondsPerBeat, 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM)));
+      const startAt = safeAudioTime(ctx, options.startAt, 0);
       const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
       const nodes = [];
       let cursor = 0;
@@ -3301,34 +3408,49 @@
     }
 
     function createPluckVoice(ctx, destination, midi, durationSec, dynamic, preset, t0, nodes) {
-      const freq = midiToFrequency(midi);
+      const safeT0 = safeAudioTime(ctx, t0, 0);
+      const midiSafe = clamp(Math.round(finiteOr(midi, 60)), 0, 127);
+      const freq = Math.max(20, finiteOr(midiToFrequency(midiSafe), 440));
       const isHarp = /harp/i.test(String(preset || ""));
       const cutoff = isHarp ? 4800 : 3200;
-      const duration = Math.max(0.06, durationSec);
-      const end = t0 + duration;
-      const peak = 0.55 * dynamic;
+      const duration = Math.max(0.06, finiteOr(durationSec, 0.06));
+      const end = safeT0 + duration;
+      const dyn = clamp(finiteOr(dynamic, DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
+      const peak = Math.max(0.0002, 0.55 * dyn);
 
-      const maxDelay = Math.max(0.05, 2 / Math.max(20, freq));
+      const sampleRate = ctx && Number.isFinite(Number(ctx.sampleRate)) && Number(ctx.sampleRate) > 0
+        ? Number(ctx.sampleRate) : SAMPLE_RATE;
+      const minDelay = 128 / sampleRate;
+      const idealDelay = 1 / freq;
+      const maxDelay = Math.max(0.06, idealDelay * 2, minDelay * 4);
+      const delaySeconds = Math.max(minDelay, Math.min(maxDelay - 0.001, idealDelay));
       const delay = ctx.createDelay(maxDelay);
-      delay.delayTime.value = 1 / freq;
+      delay.delayTime.value = delaySeconds;
 
       const feedbackFilter = ctx.createBiquadFilter();
       feedbackFilter.type = "lowpass";
       feedbackFilter.frequency.value = cutoff;
       feedbackFilter.Q.value = 0.7;
+      paramSet(feedbackFilter.frequency, cutoff, safeT0);
+      paramSet(feedbackFilter.Q, 0.7, safeT0);
 
       const feedback = ctx.createGain();
-      const rounds = Math.max(1, freq * duration);
-      const feedbackValue = clamp(Math.exp(-6.9 / rounds), 0.55, 0.9995);
-      feedback.gain.setValueAtTime(feedbackValue, t0);
-      feedback.gain.setValueAtTime(feedbackValue, end);
-      feedback.gain.exponentialRampToValueAtTime(0.0001, end + 0.08);
+      const effectiveFreq = 1 / delaySeconds;
+      const rounds = Math.max(1, effectiveFreq * duration);
+      const feedbackValue = clamp(Math.exp(-6.9 / rounds), 0.55, 0.99);
+      const feedbackReleaseEnd = Math.max(end + 0.001, end + 0.08);
+      paramSet(feedback.gain, feedbackValue, safeT0);
+      paramSet(feedback.gain, feedbackValue, end);
+      paramExp(feedback.gain, 0.0001, feedbackReleaseEnd);
 
       const outGain = ctx.createGain();
-      outGain.gain.setValueAtTime(0.0001, t0);
-      outGain.gain.linearRampToValueAtTime(peak, t0 + 0.004);
-      outGain.gain.setValueAtTime(peak, Math.max(t0 + 0.004, end));
-      outGain.gain.linearRampToValueAtTime(0.0001, end + 0.08);
+      const attackEnd = safeT0 + 0.004;
+      const sustainEnd = Math.max(attackEnd, end);
+      const outReleaseEnd = Math.max(sustainEnd + 0.001, end + 0.08);
+      paramSet(outGain.gain, 0.0001, safeT0);
+      paramLinear(outGain.gain, peak, attackEnd);
+      paramSet(outGain.gain, peak, sustainEnd);
+      paramLinear(outGain.gain, 0.0001, outReleaseEnd);
 
       delay.connect(feedbackFilter);
       feedbackFilter.connect(feedback);
@@ -3337,15 +3459,15 @@
       outGain.connect(destination);
 
       const burstDuration = isHarp ? 0.015 : 0.012;
-      const excitation = addNoiseBurst(ctx, delay, t0, burstDuration, 0.6, "lowpass", cutoff, 0.8);
+      const excitation = addNoiseBurst(ctx, delay, safeT0, burstDuration, 0.6, "lowpass", cutoff, 0.8, safeT0);
       nodes.push(delay, feedbackFilter, feedback, outGain);
       pushNodes(nodes, excitation);
     }
 
     function schedulePluckTrack(ctx, destination, track, options) {
       const events = Array.isArray(track.events) ? track.events : [];
-      const secondsPerBeat = options.secondsPerBeat;
-      const startAt = options.startAt;
+      const secondsPerBeat = Math.max(0.0001, finiteOr(options.secondsPerBeat, 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM)));
+      const startAt = safeAudioTime(ctx, options.startAt, 0);
       const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
       const nodes = [];
       let cursor = 0;
@@ -3369,10 +3491,13 @@
     }
 
     function createWarmPadVoice(ctx, destination, midi, durationSec, dynamic, t0, nodes) {
-      const freq = midiToFrequency(midi);
-      const duration = Math.max(0.05, durationSec);
-      const end = t0 + duration;
-      const peak = 0.32 * dynamic;
+      const safeT0 = safeAudioTime(ctx, t0, 0);
+      const midiSafe = clamp(Math.round(finiteOr(midi, 60)), 0, 127);
+      const freq = Math.max(1, finiteOr(midiToFrequency(midiSafe), 440));
+      const duration = Math.max(0.05, finiteOr(durationSec, 0.05));
+      const end = safeT0 + duration;
+      const dyn = clamp(finiteOr(dynamic, DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
+      const peak = Math.max(0.0002, 0.32 * dyn);
       const attack = Math.min(0.18, Math.max(0.02, duration));
       const release = 0.25;
 
@@ -3384,22 +3509,26 @@
       const saw = ctx.createOscillator();
       saw.type = "sawtooth";
       saw.detune.value = -6;
-      saw.frequency.setValueAtTime(freq, t0);
+      paramSet(saw.frequency, freq, safeT0);
       const sawGain = ctx.createGain();
       sawGain.gain.value = 0.10;
 
       const triangle = ctx.createOscillator();
       triangle.type = "triangle";
       triangle.detune.value = 6;
-      triangle.frequency.setValueAtTime(freq, t0);
+      paramSet(triangle.frequency, freq, safeT0);
       const triangleGain = ctx.createGain();
       triangleGain.gain.value = 0.12;
 
       const voiceGain = ctx.createGain();
-      voiceGain.gain.setValueAtTime(0.0001, t0);
-      voiceGain.gain.linearRampToValueAtTime(peak, t0 + attack);
-      voiceGain.gain.setValueAtTime(peak, Math.max(t0 + attack, end));
-      voiceGain.gain.linearRampToValueAtTime(0.0001, Math.max(t0 + attack, end) + release);
+      const attackEnd = safeT0 + attack;
+      const releaseStart = Math.max(attackEnd, end);
+      const releaseEnd = Math.max(releaseStart + 0.001, releaseStart + release);
+      const stopAt = Math.max(safeT0 + 0.02, releaseEnd + 0.02);
+      paramSet(voiceGain.gain, 0.0001, safeT0);
+      paramLinear(voiceGain.gain, peak, attackEnd);
+      paramSet(voiceGain.gain, peak, releaseStart);
+      paramLinear(voiceGain.gain, 0.0001, releaseEnd);
 
       saw.connect(sawGain);
       sawGain.connect(filter);
@@ -3408,30 +3537,34 @@
       filter.connect(voiceGain);
       voiceGain.connect(destination);
 
-      saw.start(t0);
-      triangle.start(t0);
-      saw.stop(end + release + 0.02);
-      triangle.stop(end + release + 0.02);
+      safeSourceStart(saw, safeT0);
+      safeSourceStart(triangle, safeT0);
+      safeSourceStop(saw, stopAt, safeT0);
+      safeSourceStop(triangle, stopAt, safeT0);
       nodes.push(filter, saw, sawGain, triangle, triangleGain, voiceGain);
     }
 
     function createElectricKeysVoice(ctx, destination, midi, durationSec, dynamic, t0, nodes) {
-      const freq = midiToFrequency(midi);
-      const duration = Math.max(0.05, durationSec);
-      const end = t0 + duration;
-      const peak = 0.34 * dynamic;
+      const safeT0 = safeAudioTime(ctx, t0, 0);
+      const midiSafe = clamp(Math.round(finiteOr(midi, 60)), 0, 127);
+      const freq = Math.max(1, finiteOr(midiToFrequency(midiSafe), 440));
+      const duration = Math.max(0.05, finiteOr(durationSec, 0.05));
+      const end = safeT0 + duration;
+      const dyn = clamp(finiteOr(dynamic, DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
+      const peak = Math.max(0.0002, 0.34 * dyn);
       const release = 0.22;
 
       const carrier = ctx.createOscillator();
       carrier.type = "sine";
-      carrier.frequency.setValueAtTime(freq, t0);
+      paramSet(carrier.frequency, freq, safeT0);
 
       const modulator = ctx.createOscillator();
       modulator.type = "sine";
-      modulator.frequency.setValueAtTime(freq * 2, t0);
+      paramSet(modulator.frequency, Math.max(1, freq * 2), safeT0);
       const modGain = ctx.createGain();
-      modGain.gain.setValueAtTime(Math.max(0.001, freq * 2.8), t0);
-      modGain.gain.exponentialRampToValueAtTime(0.01, t0 + 0.15);
+      const modDecayEnd = safeT0 + 0.15;
+      paramSet(modGain.gain, Math.max(0.001, freq * 2.8), safeT0);
+      paramExp(modGain.gain, 0.01, modDecayEnd);
       modulator.connect(modGain);
       modGain.connect(carrier.frequency);
 
@@ -3447,31 +3580,33 @@
 
       const voiceGain = ctx.createGain();
       const decayOffset = Math.min(Math.max(0.15, duration * 0.5), duration);
-      const decayAt = t0 + Math.max(0.006, decayOffset);
+      const decayAt = safeT0 + Math.max(0.006, decayOffset);
       const sustainAt = Math.max(decayAt, end);
       const sustainLevel = Math.max(0.0002, peak * 0.55);
-      voiceGain.gain.setValueAtTime(0.0001, t0);
-      voiceGain.gain.linearRampToValueAtTime(peak, t0 + 0.006);
-      voiceGain.gain.exponentialRampToValueAtTime(sustainLevel, decayAt);
-      voiceGain.gain.setValueAtTime(sustainLevel, sustainAt);
-      voiceGain.gain.linearRampToValueAtTime(0.0001, sustainAt + release);
+      const releaseEnd = Math.max(sustainAt + 0.001, sustainAt + release);
+      const stopAt = Math.max(safeT0 + 0.02, releaseEnd + 0.02);
+      paramSet(voiceGain.gain, 0.0001, safeT0);
+      paramLinear(voiceGain.gain, peak, safeT0 + 0.006);
+      paramExp(voiceGain.gain, sustainLevel, decayAt);
+      paramSet(voiceGain.gain, sustainLevel, sustainAt);
+      paramLinear(voiceGain.gain, 0.0001, releaseEnd);
 
       carrier.connect(filter);
       filter.connect(safetyFilter);
       safetyFilter.connect(voiceGain);
       voiceGain.connect(destination);
 
-      carrier.start(t0);
-      modulator.start(t0);
-      carrier.stop(end + release + 0.02);
-      modulator.stop(end + release + 0.02);
+      safeSourceStart(carrier, safeT0);
+      safeSourceStart(modulator, safeT0);
+      safeSourceStop(carrier, stopAt, safeT0);
+      safeSourceStop(modulator, stopAt, safeT0);
       nodes.push(carrier, modulator, modGain, filter, safetyFilter, voiceGain);
     }
 
     function schedulePadTrack(ctx, destination, track, options) {
       const events = Array.isArray(track.events) ? track.events : [];
-      const secondsPerBeat = options.secondsPerBeat;
-      const startAt = options.startAt;
+      const secondsPerBeat = Math.max(0.0001, finiteOr(options.secondsPerBeat, 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM)));
+      const startAt = safeAudioTime(ctx, options.startAt, 0);
       const octave = clamp(Math.round(Number(track.octave) || 0), -2, 2);
       const isElectric = /electric/i.test(String(track.timbre || ""));
       const nodes = [];
@@ -3497,19 +3632,24 @@
     }
 
     function createDrumHit(ctx, destination, instrument, t0, event, dynamic, nodes) {
+      const safeT0 = safeAudioTime(ctx, t0, 0);
+      const dyn = clamp(finiteOr(dynamic, DEFAULT_DYNAMIC_VALUE), 0.1, 1.2);
       if (instrument === "kick") {
         const osc = ctx.createOscillator();
         osc.type = "sine";
-        osc.frequency.setValueAtTime(150, t0);
-        osc.frequency.exponentialRampToValueAtTime(48, t0 + 0.045);
+        paramSet(osc.frequency, 150, safeT0);
+        paramExp(osc.frequency, 48, safeT0 + 0.045);
         const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.9 * dynamic), t0 + 0.005);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+        const peakTime = safeT0 + 0.005;
+        const endTime = safeT0 + 0.22;
+        paramSet(gain.gain, 0.0001, safeT0);
+        paramExp(gain.gain, Math.max(0.0002, 0.9 * dyn), peakTime);
+        paramExp(gain.gain, 0.0001, endTime);
         osc.connect(gain);
         gain.connect(destination);
-        osc.start(t0);
-        osc.stop(t0 + 0.24);
+        const stopAt = Math.max(safeT0 + 0.02, safeT0 + 0.24);
+        safeSourceStart(osc, safeT0);
+        safeSourceStop(osc, stopAt, safeT0);
         nodes.push(osc, gain);
         return;
       }
@@ -3517,58 +3657,58 @@
       if (instrument === "snare") {
         const osc = ctx.createOscillator();
         osc.type = "triangle";
-        osc.frequency.setValueAtTime(185, t0);
+        paramSet(osc.frequency, 185, safeT0);
         const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.45 * dynamic), t0 + 0.005);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+        paramSet(gain.gain, 0.0001, safeT0);
+        paramExp(gain.gain, Math.max(0.0002, 0.45 * dyn), safeT0 + 0.005);
+        paramExp(gain.gain, 0.0001, safeT0 + 0.09);
         osc.connect(gain);
         gain.connect(destination);
-        osc.start(t0);
-        osc.stop(t0 + 0.11);
+        safeSourceStart(osc, safeT0);
+        safeSourceStop(osc, Math.max(safeT0 + 0.02, safeT0 + 0.11), safeT0);
         nodes.push(osc, gain);
-        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, 0.16, 0.28 * dynamic, "bandpass", 1800, 1.2));
+        pushNodes(nodes, addNoiseBurst(ctx, destination, safeT0, 0.16, 0.28 * dyn, "bandpass", 1800, 1.2, safeT0));
         return;
       }
 
       if (instrument === "hat") {
-        const isOpen = /^(open|aberto|opened)$/i.test(String(event.articulation || "").trim());
+        const isOpen = /^(open|aberto|opened)$/i.test(String(event && event.articulation || "").trim());
         const hatDuration = isOpen ? 0.22 : 0.055;
-        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, hatDuration, 0.22 * dynamic, "highpass", 7500, 0.7));
+        pushNodes(nodes, addNoiseBurst(ctx, destination, safeT0, hatDuration, 0.22 * dyn, "highpass", 7500, 0.7, safeT0));
         return;
       }
 
       if (instrument === "tom") {
         const osc = ctx.createOscillator();
         osc.type = "sine";
-        osc.frequency.setValueAtTime(240, t0);
-        osc.frequency.exponentialRampToValueAtTime(110, t0 + 0.09);
+        paramSet(osc.frequency, 240, safeT0);
+        paramExp(osc.frequency, 110, safeT0 + 0.09);
         const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.7 * dynamic), t0 + 0.005);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
+        paramSet(gain.gain, 0.0001, safeT0);
+        paramExp(gain.gain, Math.max(0.0002, 0.7 * dyn), safeT0 + 0.005);
+        paramExp(gain.gain, 0.0001, safeT0 + 0.3);
         osc.connect(gain);
         gain.connect(destination);
-        osc.start(t0);
-        osc.stop(t0 + 0.32);
+        safeSourceStart(osc, safeT0);
+        safeSourceStop(osc, Math.max(safeT0 + 0.02, safeT0 + 0.32), safeT0);
         nodes.push(osc, gain);
         return;
       }
 
       if (instrument === "rim") {
-        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, 0.025, 0.3 * dynamic, "bandpass", 1400, 2.0));
+        pushNodes(nodes, addNoiseBurst(ctx, destination, safeT0, 0.025, 0.3 * dyn, "bandpass", 1400, 2.0, safeT0));
         return;
       }
 
       if (instrument === "crash") {
-        pushNodes(nodes, addNoiseBurst(ctx, destination, t0, 0.65, 0.22 * dynamic, "highpass", 6000, 0.7));
+        pushNodes(nodes, addNoiseBurst(ctx, destination, safeT0, 0.65, 0.22 * dyn, "highpass", 6000, 0.7, safeT0));
       }
     }
 
     function scheduleDrumsTrack(ctx, destination, track, options) {
       const events = Array.isArray(track.events) ? track.events : [];
-      const secondsPerBeat = options.secondsPerBeat;
-      const startAt = options.startAt;
+      const secondsPerBeat = Math.max(0.0001, finiteOr(options.secondsPerBeat, 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM)));
+      const startAt = safeAudioTime(ctx, options.startAt, 0);
       const nodes = [];
       let cursor = 0;
 
@@ -3586,8 +3726,8 @@
     function scheduleMultitrackPass(ctx, graph, tracks, options) {
       const opts = options || {};
       const list = Array.isArray(tracks) ? tracks : getActiveTracks();
-      const startAt = Number(opts.startAt) || 0;
-      const secondsPerBeat = Number(opts.secondsPerBeat) || (60 / state.bpm);
+      const startAt = safeAudioTime(ctx, opts.startAt, 0);
+      const secondsPerBeat = Math.max(0.0001, finiteOr(opts.secondsPerBeat, 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM)));
       const speech = opts.speech != null ? !!opts.speech : state.mode === "speech";
       const nodes = [];
       let duration = 0;
@@ -3619,7 +3759,7 @@
         duration = Math.max(duration, result.duration);
       });
 
-      return { duration: duration, nodes: nodes };
+      return { duration: duration, nodes: nodes, startAt: startAt };
     }
 
     function schedulePass(ctx, destination, sequence, secondsPerBeat, startAt) {
@@ -3681,19 +3821,26 @@
 
     function scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, startAt) {
       if (!audio.playing || audio.ctx !== ctx || !looping) return;
-      const pass = scheduleMultitrackPass(ctx, graph, tracks, {
-        startAt: startAt,
-        secondsPerBeat: secondsPerBeat,
-        speech: state.mode === "speech"
-      });
-      for (let i = 0; i < pass.nodes.length; i++) audio.nodes.push(pass.nodes[i]);
-      const delay = Math.max(80, (pass.duration - 0.12) * 1000);
-      const timer = setTimeout(function () {
-        if (audio.playing && audio.ctx === ctx && looping) {
-          scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, startAt + pass.duration);
-        }
-      }, delay);
-      audio.timers.push(timer);
+      try {
+        const pass = scheduleMultitrackPass(ctx, graph, tracks, {
+          startAt: startAt,
+          secondsPerBeat: secondsPerBeat,
+          speech: state.mode === "speech"
+        });
+        for (let i = 0; i < pass.nodes.length; i++) audio.nodes.push(pass.nodes[i]);
+        const passStart = Number.isFinite(pass.startAt) ? pass.startAt : finiteOr(startAt, 0);
+        const delay = Math.max(80, (pass.duration - 0.12) * 1000);
+        const timer = setTimeout(function () {
+          if (audio.playing && audio.ctx === ctx && looping) {
+            scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, passStart + pass.duration);
+          }
+        }, delay);
+        audio.timers.push(timer);
+      } catch (err) {
+        showStatus("Falha no loop de reprodução: " + describeError(err), 5200);
+        setDslStatusText("Falha no loop: " + describeError(err));
+        stopLive();
+      }
     }
 
     function startLive() {
@@ -3711,32 +3858,40 @@
       const ctx = new AudioCtor();
       audio.ctx = ctx;
       if (ctx.state === "suspended") ctx.resume().catch(function () { /* autoplay bloqueado */ });
+      const secondsPerBeat = 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM);
 
-      const tracks = getActiveTracks();
-      const graph = buildMultitrackGraph(ctx, ctx.destination, tracks);
-      audio.master = graph.master;
-      audio.compressor = graph.compressor;
-      audio.graph = graph;
-      audio.buses = graph.buses;
-      pushNodes(audio.nodes, graph.nodes);
+      try {
+        const tracks = getActiveTracks();
+        const graph = buildMultitrackGraph(ctx, ctx.destination, tracks);
+        audio.master = graph.master;
+        audio.compressor = graph.compressor;
+        audio.graph = graph;
+        audio.buses = graph.buses;
+        pushNodes(audio.nodes, graph.nodes);
 
-      const secondsPerBeat = 60 / state.bpm;
-      const startAt = ctx.currentTime + 0.08;
-      const pass = scheduleMultitrackPass(ctx, graph, tracks, {
-        startAt: startAt,
-        secondsPerBeat: secondsPerBeat,
-        speech: state.mode === "speech"
-      });
-      for (let i = 0; i < pass.nodes.length; i++) audio.nodes.push(pass.nodes[i]);
+        const startAt = ctx.currentTime + 0.08;
+        const pass = scheduleMultitrackPass(ctx, graph, tracks, {
+          startAt: startAt,
+          secondsPerBeat: secondsPerBeat,
+          speech: state.mode === "speech"
+        });
+        for (let i = 0; i < pass.nodes.length; i++) audio.nodes.push(pass.nodes[i]);
 
-      audio.audioStart = startAt;
-      audio.passDuration = pass.duration;
-      audio.playing = true;
-      $("playBtn").textContent = "Reiniciar";
+        const passStart = Number.isFinite(pass.startAt) ? pass.startAt : startAt;
+        audio.audioStart = passStart;
+        audio.passDuration = pass.duration;
+        audio.playing = true;
+        $("playBtn").textContent = "Reiniciar";
 
-      if (looping) {
-        $("loopBtn").classList.add("loop-active");
-        scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, startAt + pass.duration);
+        if (looping) {
+          $("loopBtn").classList.add("loop-active");
+          scheduleLoopPass(ctx, graph, tracks, secondsPerBeat, passStart + pass.duration);
+        }
+      } catch (err) {
+        showStatus("Falha ao iniciar reprodução: " + describeError(err), 5200);
+        setDslStatusText("Falha no playback: " + describeError(err));
+        stopLive();
+        return;
       }
 
       const playhead = $("playhead");
@@ -3796,8 +3951,8 @@
       const vocalTrack = findPrimaryVocalTrack(getActiveTracks());
       const octave = vocalTrack ? clamp(Math.round(Number(vocalTrack.octave) || 0), -2, 2) : 0;
       const phoneme = getG2PSequence()[selectedNoteIndex];
-      const secondsPerBeat = 60 / state.bpm;
-      const duration = Math.max(0.05, note.duration * secondsPerBeat);
+      const secondsPerBeat = 60 / clamp(finiteOr(state.bpm, 96), MIN_BPM, MAX_BPM);
+      const duration = Math.max(0.05, finiteOr(note.duration, 1) * secondsPerBeat);
       const isMelisma = note.syllable === "-" || note.syllable === "~";
       const midi = transposeMidi(note.midi, octave);
       const block = {
@@ -3813,7 +3968,8 @@
       };
 
       const profile = getVoiceProfile(vocalTrack ? vocalTrack.timbre : state.timbre);
-      const nodes = createVoiceBlock(ctx, compressor, block, 0.05, profile, { speech: state.mode === "speech" });
+      const auditionStart = ctx.currentTime + 0.05;
+      const nodes = createVoiceBlock(ctx, compressor, block, auditionStart, profile, { speech: state.mode === "speech" });
       for (let i = 0; i < nodes.length; i++) audio.nodes.push(nodes[i]);
 
       audio.playing = false;
@@ -3833,13 +3989,22 @@
     }
 
     function encodeWav(samples, gain, sampleRate) {
-      const channels = Array.isArray(samples) && samples[0] && typeof samples[0] === "object"
+      const inputChannels = Array.isArray(samples) && samples[0] && typeof samples[0] === "object"
         ? samples : [samples];
-      const numberOfChannels = Math.max(1, channels.length);
-      const frames = channels[0] ? channels[0].length : 0;
-      const dataSize = frames * numberOfChannels * 2;
+      const left = inputChannels[0] || [];
+      const right = inputChannels.length > 1 ? inputChannels[1] : left;
+      const numberOfChannels = 2;
+      const bitsPerSample = 16;
+      const bytesPerSample = bitsPerSample / 8;
+      const blockAlign = numberOfChannels * bytesPerSample;
+      const safeRate = Number.isFinite(Number(sampleRate)) && Number(sampleRate) > 0 ? Math.round(Number(sampleRate)) : SAMPLE_RATE;
+      const byteRate = safeRate * blockAlign;
+      const frames = Math.max(left.length || 0, right.length || 0);
+      const dataSize = frames * blockAlign;
       const buffer = new ArrayBuffer(44 + dataSize);
       const view = new DataView(buffer);
+      const safeGain = Number.isFinite(Number(gain)) ? Number(gain) : 1;
+
       writeAscii(view, 0, "RIFF");
       view.setUint32(4, 36 + dataSize, true);
       writeAscii(view, 8, "WAVE");
@@ -3847,16 +4012,21 @@
       view.setUint32(16, 16, true);
       view.setUint16(20, 1, true);
       view.setUint16(22, numberOfChannels, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * numberOfChannels * 2, true);
-      view.setUint16(32, numberOfChannels * 2, true);
-      view.setUint16(34, 16, true);
+      view.setUint32(24, safeRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitsPerSample, true);
       writeAscii(view, 36, "data");
       view.setUint32(40, dataSize, true);
+
       let offset = 44;
       for (let i = 0; i < frames; i++) {
         for (let c = 0; c < numberOfChannels; c++) {
-          let sample = (channels[c][i] || 0) * gain;
+          const channel = c === 0 ? left : right;
+          const raw = channel[i];
+          const finite = Number.isFinite(raw) ? raw : 0;
+          let sample = finite * safeGain;
+          if (!Number.isFinite(sample)) sample = 0;
           sample = Math.max(-1, Math.min(1, sample));
           view.setInt16(offset, sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7FFF), true);
           offset += 2;
@@ -3922,20 +4092,32 @@
       return window.OfflineAudioContext || window.webkitOfflineAudioContext || null;
     }
 
-    function computeChannelPeak(channels) {
+    function inspectChannels(channels) {
       let peak = 0;
-      for (let c = 0; c < channels.length; c++) {
-        const samples = channels[c];
+      let nonFinite = 0;
+      const list = Array.isArray(channels) ? channels : [];
+      for (let c = 0; c < list.length; c++) {
+        const samples = list[c];
+        if (!samples) continue;
         for (let i = 0; i < samples.length; i++) {
-          const value = Math.abs(samples[i]);
+          const raw = samples[i];
+          if (!Number.isFinite(raw)) {
+            nonFinite++;
+            continue;
+          }
+          const value = Math.abs(raw);
           if (value > peak) peak = value;
         }
       }
-      return peak;
+      return { peak: peak, nonFinite: nonFinite };
+    }
+
+    function computeChannelPeak(channels) {
+      return inspectChannels(channels).peak;
     }
 
     function resolveWavGain(peak) {
-      if (!(peak > MASTER_SAFE_PEAK)) return 1;
+      if (!Number.isFinite(peak) || peak <= MASTER_SAFE_PEAK) return 1;
       return MASTER_SAFE_PEAK / peak;
     }
 
@@ -3973,13 +4155,19 @@
       try {
         const tracks = getActiveTracks();
         const channels = await renderOfflineWav(tracks, tracks);
-        const peak = computeChannelPeak(channels);
-        const gain = resolveWavGain(peak);
+        const stats = inspectChannels(channels);
+        const gain = resolveWavGain(stats.peak);
         const wav = encodeWav(channels, gain, SAMPLE_RATE);
         downloadBlob(wav, "audio/wav", safeFileName(state.title) + ".wav");
-        showStatus("Mix Master exportado: 48 kHz / 16-bit PCM estéreo" + (peak > MASTER_SAFE_PEAK ? " (normalizado)" : ""), 3200);
+        const notes = [];
+        if (stats.peak > MASTER_SAFE_PEAK) notes.push("normalizado");
+        if (stats.nonFinite > 0) notes.push(stats.nonFinite + " amostra(s) sanitizada(s)");
+        showStatus("Mix Master exportado: 48 kHz / 16-bit PCM estéreo" + (notes.length ? " (" + notes.join(", ") + ")" : ""), 3200);
+        setDslStatusText("Mix Master WAV exportado");
       } catch (err) {
-        showStatus("Falha ao renderizar Mix Master WAV", 3200);
+        const message = describeError(err);
+        showStatus("Falha ao renderizar Mix Master WAV: " + message, 6500);
+        setDslStatusText("Erro no Mix Master WAV: " + message);
       } finally {
         setExportBusy(false);
       }
@@ -4008,15 +4196,18 @@
           const track = activeTracks[i];
           showStatus("Renderizando stem " + (i + 1) + "/" + activeTracks.length + ": " + track.id, 6000);
           const channels = await renderOfflineWav(allTracks, [track]);
-          const peak = computeChannelPeak(channels);
-          const gain = resolveWavGain(peak);
+          const stats = inspectChannels(channels);
+          const gain = resolveWavGain(stats.peak);
           const wav = encodeWav(channels, gain, SAMPLE_RATE);
           downloadBlob(wav, "audio/wav", baseName + "_" + safeFileName(track.id) + ".wav");
           if (i + 1 < activeTracks.length) await waitMs(140);
         }
         showStatus("Stems exportados: " + activeTracks.length + " arquivo(s) WAV 48 kHz estéreo", 3600);
+        setDslStatusText("Stems WAV exportados: " + activeTracks.length);
       } catch (err) {
-        showStatus("Falha ao renderizar stems WAV", 3200);
+        const message = describeError(err);
+        showStatus("Falha ao renderizar stems WAV: " + message, 6500);
+        setDslStatusText("Erro nos stems WAV: " + message);
       } finally {
         setExportBusy(false);
       }
